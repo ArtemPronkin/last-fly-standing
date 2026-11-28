@@ -7,6 +7,7 @@
 | Задача | Что прочитать | Основной код |
 |---|---|---|
 | Новая атака, фаза, движение или урон | [gameplay.md](gameplay.md) | `multiplayer/game.py` |
+| IT MENTOR, тройные лучи и торпеды | [mentor.md](mentor.md) | `Game._tick_mentor()`, `Torpedo`, клиентский `MENTOR` |
 | Баланс или настройка комнаты | [settings.md](settings.md) | `RoomSettings`, `SETTING_FIELDS` |
 | Комнаты, WebSocket, snapshot | [architecture.md](architecture.md) | `multiplayer/app.py`, `Game.snapshot()` |
 | Плейлист и локальная музыка | [architecture.md](architecture.md) | `multiplayer/music.py`, `createBattleMusic()`, `music/` |

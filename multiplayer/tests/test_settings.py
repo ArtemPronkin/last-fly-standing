@@ -15,6 +15,16 @@ from app import ROOMS, app  # noqa: E402
 
 
 DEFAULTS = {
+    "boss_type": "timur",
+    "mentor_hp": 300,
+    "mentor_beam_thickness": 2,
+    "mentor_beam_duration": 5,
+    "mentor_beam_cooldown": 3,
+    "mentor_beam_warning": 1,
+    "mentor_beam_damage": 1,
+    "mentor_torpedo_interval": 3,
+    "mentor_torpedo_speed": 36,
+    "mentor_torpedo_damage": 1,
     "tongue_cooldown": 3,
     "player_speed": 38,
     "turnstile_tongue_cooldown": 0.5,
@@ -43,6 +53,16 @@ DEFAULTS = {
     "arrow_ramp_seconds": 120,
 }
 CUSTOM = {
+    "boss_type": "timur",
+    "mentor_hp": 500,
+    "mentor_beam_thickness": 4,
+    "mentor_beam_duration": 6,
+    "mentor_beam_cooldown": 2,
+    "mentor_beam_warning": 1.5,
+    "mentor_beam_damage": 2,
+    "mentor_torpedo_interval": 4,
+    "mentor_torpedo_speed": 50,
+    "mentor_torpedo_damage": 2,
     "tongue_cooldown": 2,
     "player_speed": 50,
     "turnstile_tongue_cooldown": 0.25,
@@ -171,7 +191,7 @@ def test_invalid_settings_are_rejected_without_partial_changes(values):
 def test_settings_accept_allowed_endpoints(values):
     game, host = room()
     assert game.update_settings(host.id, values) is None
-    assert asdict(game.settings) == values
+    assert asdict(game.settings) == DEFAULTS | values
 
 
 def test_partial_update_keeps_other_settings():
@@ -344,7 +364,8 @@ def test_reconnecting_during_fight_keeps_room_settings():
 
 def test_websocket_settings_sync_to_guests_and_stay_isolated_between_rooms():
     payload = json.dumps({"t": "settings", "settings": CUSTOM}, indent=1)
-    assert 256 < len(payload) < 1024
+    from app import MAX_MESSAGE_CHARS
+    assert 256 < len(payload) < MAX_MESSAGE_CHARS
     with TestClient(app) as client:
         first = client.post("/api/rooms").json()["code"]
         second = client.post("/api/rooms").json()["code"]

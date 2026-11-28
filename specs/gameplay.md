@@ -3,6 +3,8 @@
 Реализация: [`multiplayer/game.py`](../multiplayer/game.py), отображение:
 [`multiplayer/static/index.html`](../multiplayer/static/index.html).
 Численные настройки комнаты перечислены в [settings.md](settings.md).
+Хост выбирает `boss_type`: обычный бой `timur` со всеми описанными ниже стадиями
+либо самостоятельный бой `mentor`, описанный в [mentor.md](mentor.md).
 
 ## Игроки, геометрия и урон
 

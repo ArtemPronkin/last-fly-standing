@@ -1,0 +1,347 @@
+import json
+import math
+import random
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+import game as g
+from app import MAX_MESSAGE_CHARS, ROOMS, app
+
+
+def fighting(players=1, **settings):
+    game = g.Game(random.Random(8))
+    group = [game.add_player(f"P{i}") for i in range(players)]
+    assert game.update_settings(group[0].id, {"boss_type": "mentor", "player_hp": 100,
+                                            "mentor_beam_damage": 0, "mentor_torpedo_damage": 0} | settings) is None
+    assert game.start(group[0].id)
+    game.tick(g.COUNTDOWN_SECONDS)
+    game.man_speed = 0
+    return game, group
+
+
+def hit(game, count):
+    game.balls = [g.Ball(game.man_x + g.MENTOR_W / 2, game.man_y + g.MENTOR_H / 2, 1, 0, 0)
+                  for _ in range(count)]
+    game.tick(0)
+
+
+def test_mentor_health_scales_at_start_and_is_fixed_until_retry():
+    game, group = fighting(4)
+    assert game.boss_hp == game.boss_max_hp == 1200
+    late = game.add_player("Late")
+    game.disconnect(group[1].id)
+    assert game.boss_max_hp == 1200 and not late.alive
+    for player in game.alive():
+        game._eliminate(player, "down")
+    game.tick(0)
+    assert game.phase == g.ROUND_OVER and not game.torpedoes
+    assert game.start(group[0].id)
+    assert game.boss_hp == 1200 and game.mentor_bursts == 0
+    game.disconnect(group[2].id)
+    for player in game.alive():
+        game._eliminate(player, "down")
+    game.tick(0)
+    assert game.start(group[0].id)
+    assert game.boss_hp == 900
+
+
+def test_mentor_walks_and_is_passable_without_timur_attacks():
+    game, (player,) = fighting()
+    game.man_speed = g.MAN_SPEED
+    initial = game.man_x, game.man_y
+    game.tick(1)
+    assert (game.man_x, game.man_y) != initial and game.man_moving and game.walk_distance > 0
+    game.man_speed = 0
+    player.x, player.y = game.man_x - 8, game.man_y + 5
+    game.set_input(player.id, 1, 0)
+    game.tick(1)
+    assert player.x > game.man_x + g.MENTOR_W and player.hp == 100
+    assert not game.arrows and not game.turnstiles and not game.bruno_active
+    assert game.tongue_state == "idle"
+    state = game.snapshot()
+    assert state["boss"]["type"] == "mentor"
+    assert (state["boss"]["w"], state["boss"]["h"]) == (g.MENTOR_W, g.MENTOR_H)
+
+
+@pytest.mark.parametrize("axis", ["horizontal", "vertical"])
+def test_beam_projection_active_duration_and_cooldown_boundaries(axis):
+    game, (player,) = fighting(mentor_beam_damage=1, mentor_torpedo_interval=60)
+    player.x, player.y = (10, 14) if axis == "horizontal" else (49, 5)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "warning", axis, 1
+    game.tick(1 - 1e-6)
+    assert player.hp == 100 and game.mentor_beam_state == "warning"
+    game.tick(1e-6)
+    assert player.hp == 100 and game.mentor_beam_state == "active"
+    game.tick(.01)
+    assert player.hp == 99
+    game.tick(4.99)
+    assert player.hp == 99 and game.mentor_beam_state == "cooldown"
+    assert game.mentor_beam_timer == pytest.approx(3)
+    game.tick(3 - 1e-6)
+    assert game.mentor_beam_state == "cooldown"
+    game.tick(1e-6)
+    assert game.mentor_beam_state == "warning" and game.mentor_beam_timer == pytest.approx(1)
+    beam = game.snapshot()["mentor"]["beam"]
+    assert beam["positions"] == ([15, 30, 45] if beam["axis"] == "horizontal" else [50, 100, 150])
+
+
+def test_beam_orientation_chooses_both_axes_and_zero_cooldown_is_safe():
+    game, _ = fighting(mentor_beam_cooldown=0, mentor_beam_duration=.1, mentor_beam_warning=.1)
+    axes = set()
+    for _ in range(20):
+        game.tick(.2)
+        axes.add(game.mentor_beam_axis)
+    assert axes == {"horizontal", "vertical"}
+
+
+@pytest.mark.parametrize("axis,thickness,position,hit_expected", [
+    ("vertical", 2, (42, 0), False), ("vertical", 2, (43, 0), True),
+    ("vertical", 8, (40, 0), True), ("horizontal", 2, (0, 10), False),
+    ("horizontal", 2, (0, 11), True), ("horizontal", 8, (0, 10), True),
+])
+def test_beam_thickness_matches_visible_strip(axis, thickness, position, hit_expected):
+    game, (player,) = fighting(mentor_beam_thickness=thickness, mentor_beam_damage=1)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", axis, 5
+    player.x, player.y = position
+    game.tick(0)
+    assert player.hp == 100 - int(hit_expected)
+
+
+def test_fast_fly_crossing_beam_is_hit_and_dash_does_not_consume_hit():
+    game, (player,) = fighting(mentor_beam_damage=7, player_speed=200)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", "vertical", 5
+    player.x, player.y = 30, 0
+    game.set_input(player.id, 1, 0)
+    game.tick(.2)
+    assert player.hp == 93
+    player.x = 48
+    game.mentor_beam_hit_players.clear()
+    assert game.dash(player.id)
+    game.tick(0)
+    assert player.hp == 93 and player.id not in game.mentor_beam_hit_players
+    player.dash_remaining = 0
+    game.tick(0)
+    assert player.hp == 86
+
+
+def test_large_step_does_not_extend_dash_immunity_or_warning():
+    game, (player,) = fighting(mentor_beam_damage=1, dash_distance=1, mentor_torpedo_interval=60)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", "horizontal", 5
+    player.x, player.y = 20, 14
+    assert game.dash(player.id)
+    game.tick(1)
+    assert player.hp == 99 and player.dash_remaining == 0
+
+
+def test_torpedo_fires_every_three_seconds_at_random_live_player_without_marker():
+    game, group = fighting(4)
+    game._eliminate(group[0], "down")
+    game.tick(3 - 1e-6)
+    assert not game.torpedoes
+    game.tick(1e-6)
+    assert len(game.torpedoes) == 1
+    assert game.torpedoes[0].target_id in {p.id for p in group[1:]}
+    assert not game.snapshot()["bruno"]["laser"]["warning"]
+    assert game.snapshot()["tongue"]["state"] == "idle"
+    game.torpedoes.clear()
+    game.tick(3)
+    assert len(game.torpedoes) == 1
+
+
+def test_homing_turn_is_limited_speed_uses_screen_units_and_lost_target_keeps_course():
+    game, (player,) = fighting(mentor_torpedo_speed=36)
+    player.x, player.y = 10, 40
+    torpedo = g.Torpedo(20, 10, 0, player.id)
+    game.torpedoes = [torpedo]
+    game._move_torpedoes(.1, {})
+    assert torpedo.angle == pytest.approx(.07)
+    assert math.hypot(torpedo.x - 20, 2 * (torpedo.y - 10)) == pytest.approx(3.6)
+    player.alive = False
+    game._move_torpedoes(.1, {})
+    assert torpedo.angle == pytest.approx(.07)
+
+
+def test_torpedo_hits_first_interceptor_once_instead_of_intended_target():
+    game, (first, second) = fighting(2, mentor_torpedo_damage=7, mentor_torpedo_speed=200)
+    first.x, first.y, second.x, second.y = 40, 10, 80, 10
+    game.torpedoes = [g.Torpedo(0, 11, 0, second.id)]
+    game._move_torpedoes(.6, {})
+    assert first.hp == 93 and second.hp == 100 and not game.torpedoes
+
+
+def test_torpedo_sweeps_fly_movement_and_passes_through_dash():
+    game, (player,) = fighting(mentor_torpedo_damage=1)
+    player.x, player.y = 70, 10
+    game.torpedoes = [g.Torpedo(50, 11, 0)]
+    game._move_torpedoes(.01, {player.id: (30, 10)})
+    assert player.hp == 99 and not game.torpedoes
+    player.x = 50
+    assert game.dash(player.id)
+    game.torpedoes = [g.Torpedo(50, 11, 0)]
+    game._move_torpedoes(0, {})
+    assert player.hp == 99 and game.torpedoes
+    player.dash_remaining = 0
+    game._move_torpedoes(0, {})
+    assert player.hp == 98 and not game.torpedoes
+
+
+def test_full_torpedo_sprite_is_preserved_when_facing_right():
+    torpedo = g.Torpedo(g.TORPEDO_NOSE_X, g.TORPEDO_NOSE_Y, 0)
+    expected = {(x, y): glyph for y, line in enumerate(g.TORPEDO_ART)
+                for x, glyph in enumerate(line) if glyph != " "}
+    assert {(x, y): glyph for x, y, glyph in torpedo.cells()} == expected
+    assert "T O R P E D O" in g.TORPEDO_ART[2]
+    assert len(g.TORPEDO_ART) == 4 and max(map(len, g.TORPEDO_ART)) == 39
+
+
+def test_torpedo_hull_can_hit_even_when_nose_is_far_from_player():
+    game, (player,) = fighting(mentor_torpedo_damage=1)
+    player.x, player.y = 78, 18
+    game.torpedoes = [g.Torpedo(110, 20, 0)]
+    game._move_torpedoes(0, {})
+    assert player.hp == 99 and not game.torpedoes
+
+
+def test_torpedo_keeps_visible_tail_after_nose_leaves_arena():
+    game, (player,) = fighting()
+    player.x, player.y = 10, 50
+    torpedo = g.Torpedo(g.W + 5, 10, 0)
+    game.torpedoes = [torpedo]
+    game._move_torpedoes(0, {})
+    assert game.torpedoes == [torpedo]
+    torpedo.x = g.W + g.TORPEDO_NOSE_X + 1
+    game._move_torpedoes(0, {})
+    assert not game.torpedoes
+
+
+def test_torpedo_rotation_sweeps_large_tail_between_frames():
+    game, (player,) = fighting(mentor_torpedo_damage=1)
+    # At 0.7 rad/s the far tail crosses this fly before reaching its final pose.
+    player.x, player.y = 60, 12
+    target = game.add_player("Target")
+    target.alive = True
+    target.x, target.y = 100, 50
+    game.torpedoes = [g.Torpedo(100, 20, 0, target.id)]
+    game.settings = game.settings.updated({"mentor_torpedo_speed": 1})
+    game._move_torpedoes(1, {})
+    assert player.hp == 99 and not game.torpedoes
+
+
+def test_health_bursts_cross_exact_thresholds_once_and_reset_after_restart():
+    game, (player,) = fighting(mentor_hp=300)
+    for threshold, remaining in enumerate((240, 180, 120, 60), 1):
+        hit(game, game.boss_hp - remaining - 1)
+        assert game.mentor_bursts == threshold - 1
+        game.torpedoes.clear()
+        hit(game, 1)
+        assert game.mentor_bursts == threshold and len(game.torpedoes) == 8
+        assert all(t.target_id is None for t in game.torpedoes)
+        directions = {(round(math.cos(t.angle), 5), round(math.sin(t.angle), 5)) for t in game.torpedoes}
+        assert len(directions) == 8
+        game.tick(0)
+        assert game.mentor_bursts == threshold
+    hit(game, 60)
+    assert game.phase == g.MATCH_OVER and not game.torpedoes and game.mentor_beam_state == "idle"
+    assert not game.final_phase and not game.bruno_summoned
+    assert game.start(player.id)
+    assert game.mentor_bursts == 0 and game.boss_hp == 300
+
+
+def test_radial_torpedo_speed_and_directions_account_for_tall_cells():
+    game, _ = fighting()
+    hit(game, 60)
+    for torpedo, (dx, dy) in zip(game.torpedoes, g.DIRECTIONS):
+        vx = math.cos(torpedo.angle) * game.settings.mentor_torpedo_speed
+        vy = math.sin(torpedo.angle) * game.settings.mentor_torpedo_speed / 2
+        assert math.hypot(vx, vy * 2) == pytest.approx(36)
+        assert vx * dy == pytest.approx(vy * dx)
+        cells = torpedo.cells()
+        assert any((col, row) == (math.floor(torpedo.x), math.floor(torpedo.y)) for col, row, _ in cells)
+        # The full hull extends behind the nose along every firing direction.
+        assert max((col - torpedo.x) * math.cos(torpedo.angle) +
+                   (row - torpedo.y) * 2 * math.sin(torpedo.angle) for col, row, _ in cells) <= 2
+
+
+def test_multi_hit_thresholds_in_one_frame_and_defeat_cleanup():
+    game, (player,) = fighting(mentor_hp=11)
+    hit(game, 9)
+    assert game.boss_hp == 2 and game.mentor_bursts == 4 and len(game.torpedoes) == 32
+    game._eliminate(player, "down")
+    game.tick(0)
+    assert game.phase == g.ROUND_OVER and not game.torpedoes and game.mentor_beam_state == "idle"
+    assert game.update_settings(player.id, {"boss_type": "timur"}) is None
+    assert game.start(player.id)
+    assert game.boss_type == "timur" and game.boss_hp == 300
+    assert game.mentor_bursts == 0 and not game.torpedoes
+
+
+@pytest.mark.parametrize("phase", [g.COUNTDOWN, g.CUTSCENE])
+def test_mentor_attack_clocks_freeze_outside_playing(phase):
+    game, (player,) = fighting(mentor_beam_damage=1, mentor_torpedo_damage=1)
+    game.phase, game.scene, game.timer = phase, "bruno_intro" if phase == g.CUTSCENE else "", 10
+    game.mentor_beam_state, game.mentor_beam_timer = "active", 5
+    player.x, player.y = 49, 14
+    game.torpedoes = [g.Torpedo(50, 15, 0)]
+    before = game.torpedoes[0].x, game.torpedoes[0].y, game.mentor_torpedo_timer
+    game.tick(.5)
+    assert player.hp == 100 and game.mentor_beam_timer == 5
+    assert (game.torpedoes[0].x, game.torpedoes[0].y, game.mentor_torpedo_timer) == before
+
+
+@pytest.mark.parametrize("values", [
+    {"boss_type": "unknown"}, {"boss_type": True}, {"boss_type": []},
+    {"mentor_hp": 0}, {"mentor_hp": 1.5}, {"mentor_beam_thickness": 0},
+    {"mentor_beam_thickness": 21}, {"mentor_beam_duration": 0}, {"mentor_beam_cooldown": -1},
+    {"mentor_beam_warning": 0}, {"mentor_beam_damage": .5}, {"mentor_torpedo_damage": -1},
+    {"mentor_torpedo_interval": 0}, {"mentor_torpedo_speed": 201}, {"mentor_torpedo_speed": math.nan},
+    {"mentor_torpedo_damage": True}, {"mentor_beam_duration": "5"},
+])
+def test_invalid_mentor_settings_are_atomic(values):
+    game = g.Game()
+    host = game.add_player("Host")
+    before = game.settings
+    assert game.update_settings(host.id, {"boss_hp": 500} | values) == "invalid"
+    assert game.settings == before
+
+
+@pytest.mark.parametrize("high", [False, True])
+def test_mentor_setting_endpoints_and_complete_payload_fit(high):
+    game = g.Game()
+    host = game.add_player("Host")
+    values = dict(zip(("mentor_hp", "mentor_beam_thickness", "mentor_beam_duration", "mentor_beam_cooldown",
+                       "mentor_beam_warning", "mentor_beam_damage", "mentor_torpedo_interval",
+                       "mentor_torpedo_speed", "mentor_torpedo_damage"),
+                      (10000, 20, 30, 60, 10, 10000, 60, 200, 10000) if high else
+                      (1, 1, .1, 0, .1, 0, .1, 1, 0))) | {"boss_type": "mentor"}
+    assert game.update_settings(host.id, values) is None
+    assert asdict(game.settings) | values == asdict(game.settings)
+    assert len(json.dumps({"t": "settings", "settings": asdict(game.settings)}, indent=1)) < MAX_MESSAGE_CHARS
+
+
+def test_websocket_mentor_selection_syncs_only_in_own_room_and_host_controls_it():
+    with TestClient(app) as client:
+        code = client.post("/api/rooms").json()["code"]
+        other = client.post("/api/rooms").json()["code"]
+        with client.websocket_connect(f"/ws/{code}") as ws:
+            ws.send_json({"t": "join", "name": "Host"})
+            welcome = ws.receive_json()
+            ws.send_json({"t": "settings", "settings": {"boss_type": "mentor", "mentor_hp": 17}})
+            for _ in range(100):
+                state = ws.receive_json()
+                if state.get("boss", {}).get("type") == "mentor":
+                    break
+            assert state["boss"]["hp"] == 17
+            assert ROOMS[other].game.boss_type == "timur"
+            game = ROOMS[code].game
+            guest = game.add_player("Guest")
+            assert game.update_settings(guest.id, {"boss_type": "timur"}) == "host_only"
+            assert game.start(welcome["id"])
+            assert game.boss_hp == 34
+            assert game.update_settings(welcome["id"], {"boss_type": "timur"}) == "in_progress"
+        ROOMS[code].task.cancel()
+        ROOMS[other].task.cancel()

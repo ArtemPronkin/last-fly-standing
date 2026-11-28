@@ -38,6 +38,48 @@ FINAL_INTRO_TEXT = "НАКОНЕЦ-ТО ПРО МЕНЯ НЕ ЗАБЫЛИ"
 ATTACK_COOLDOWN = 0.5
 BALL_SPEED = 70.0
 
+MENTOR_ART = tuple(r"""      .-~~~~~-.
+    .'  ////// `.
+   /  ///////   \
+   | /       \  |
+   | | -   - |  |
+   \ | o   o | /
+    \|   L   |/
+     \  --- /
+      `-._.-'
+     ___| |___
+   /|| \   / ||\
+  / ||  \V/  || \
+ |  ||  [8]  ||  |
+ |  ||       ||  |
+ |  |   IT    |  |
+ |  | MENTOR  |  |
+ |  \    ___________
+  \  \  /  </>     /
+   \__\/  HELLO   /
+    | /  WORLD!  /
+    |/__________/
+    |     |    |
+    |     |    |
+    |_____|____|
+     |  | |  |
+    _|  | |  |_
+   /____| |____\
+""".splitlines())
+MENTOR_W, MENTOR_H = max(map(len, MENTOR_ART)), len(MENTOR_ART)
+TORPEDO_TURN_RATE = 0.7  # Radians/second; a fly can evade the gentle homing.
+TORPEDO_ART = tuple(r"""   ~      |\   ___________________
+ ~   -----| |=|                   `-._
+   ~  ----| |=|   T O R P E D O       >
+ ~    ----|/   \__________________.-'
+""".splitlines())
+TORPEDO_NOSE_X = TORPEDO_ART[2].index(">")
+TORPEDO_NOSE_Y = 2
+TORPEDO_PIXELS = tuple((col - TORPEDO_NOSE_X, (row - TORPEDO_NOSE_Y) * 2, glyph)
+                       for row, line in enumerate(TORPEDO_ART)
+                       for col, glyph in enumerate(line) if glyph != " ")
+TORPEDO_RADIUS = max(math.hypot(x, y) for x, y, _ in TORPEDO_PIXELS)
+
 MAN_W, MAN_H = 21, 17
 MAN_SPEED = 9.0
 MAN_X, MAN_Y = (W - MAN_W) // 2, (H - MAN_H) // 2
@@ -83,6 +125,16 @@ CUTSCENE = "cutscene"
 
 @dataclass(frozen=True)
 class RoomSettings:
+    boss_type: str = "timur"
+    mentor_hp: int = 300
+    mentor_beam_thickness: float = 2.0
+    mentor_beam_duration: float = 5.0
+    mentor_beam_cooldown: float = 3.0
+    mentor_beam_warning: float = 1.0
+    mentor_beam_damage: int = 1
+    mentor_torpedo_interval: float = 3.0
+    mentor_torpedo_speed: float = 36.0
+    mentor_torpedo_damage: int = 1
     player_hp: int = PLAYER_MAX_HP
     player_speed: float = FLY_SPEED_X
     stamina_max: float = STAMINA_MAX
@@ -112,6 +164,15 @@ class RoomSettings:
 
     def updated(self, values: object) -> RoomSettings:
         limits = {
+            "mentor_hp": (1, 10000),
+            "mentor_beam_thickness": (1, 20),
+            "mentor_beam_duration": (0.1, 30),
+            "mentor_beam_cooldown": (0, 60),
+            "mentor_beam_warning": (0.1, 10),
+            "mentor_beam_damage": (0, 10000),
+            "mentor_torpedo_interval": (0.1, 60),
+            "mentor_torpedo_speed": (1, 200),
+            "mentor_torpedo_damage": (0, 10000),
             "player_hp": (1, 10000),
             "player_speed": (1, 200),
             "stamina_max": (1, 10000),
@@ -139,14 +200,20 @@ class RoomSettings:
             "turnstile_interval_multiplier": (0.1, 10.0),
             "turnstile_damage": (0, 10000),
         }
-        if not isinstance(values, dict) or not values or values.keys() - limits.keys():
+        if not isinstance(values, dict) or not values or values.keys() - (limits.keys() | {"boss_type"}):
             raise ValueError("Invalid settings")
         cleaned = {}
         for key, value in values.items():
+            if key == "boss_type":
+                if value not in ("timur", "mentor"):
+                    raise ValueError("Unknown boss")
+                cleaned[key] = value
+                continue
             low, high = limits[key]
             if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
                 raise ValueError("Setting outside allowed range")
-            if key in ("player_hp", "boss_hp", "bruno_hp", "arrow_damage",
+            if key in ("mentor_hp", "mentor_beam_damage", "mentor_torpedo_damage",
+                       "player_hp", "boss_hp", "bruno_hp", "arrow_damage",
                        "tongue_damage", "mouth_damage", "laser_damage", "turnstile_damage", "arrow_ramp_seconds"):
                 if value != int(value):
                     raise ValueError("Setting must be an integer")
@@ -232,6 +299,32 @@ class Ball:
     vx: float
     vy: float
     color: int
+
+
+@dataclass
+class Torpedo:
+    x: float
+    y: float
+    angle: float
+    target_id: int | None = None
+
+    def cells(self, x: float | None = None, y: float | None = None,
+              angle: float | None = None) -> list[tuple[int, int, str]]:
+        x, y = (self.x if x is None else x), (self.y if y is None else y)
+        angle = self.angle if angle is None else angle
+        c, s = math.cos(angle), math.sin(angle)
+        cells = {}
+        for dx, dy, glyph in TORPEDO_PIXELS:
+            col = math.floor(x) + math.floor(dx * c - dy * s + .5)
+            row = math.floor(y) + math.floor((dx * s + dy * c) / 2 + .5)
+            if glyph in ("-", "_", "|", "/", "\\"):
+                base = {"-": 0, "_": 0, "|": math.pi / 2, "/": -math.pi / 4, "\\": math.pi / 4}[glyph]
+                if abs(angle % math.tau) > 1e-9:
+                    glyph = ("-", "\\", "|", "/")[round((base + angle) / (math.pi / 4)) % 4]
+            elif glyph == ">":
+                glyph = (">", "v", "<", "^")[round(angle / (math.pi / 2)) % 4]
+            cells[col, row] = glyph
+        return [(col, row, glyph) for (col, row), glyph in cells.items()]
 
 
 def segment_polygon_hit(x: float, y: float, end_x: float, end_y: float,
@@ -359,13 +452,21 @@ class Game:
         self._clear_arena()
 
     def _clear_arena(self) -> None:
+        self.boss_type = self.settings.boss_type
+        self.torpedoes: list[Torpedo] = []
+        self.mentor_beam_state = "cooldown"
+        self.mentor_beam_timer = 0.0
+        self.mentor_beam_axis = "horizontal"
+        self.mentor_beam_hit_players: set[int] = set()
+        self.mentor_torpedo_timer = self.settings.mentor_torpedo_interval
+        self.mentor_bursts = 0
         self.arrows: list[Arrow] = []
         self.turnstiles: list[Turnstile] = []
         self.turnstiles_active = False
         self.final_phase = False
         self.absorption_origins: list[tuple[Turnstile, float, float, float]] = []
         self.balls: list[Ball] = []
-        self.boss_hp = self.boss_max_hp = self.settings.boss_hp
+        self.boss_hp = self.boss_max_hp = self.base_boss_hp
         self.boss_hit = 0.0
         self.bruno_hp = self.bruno_max_hp = self.settings.bruno_hp
         self.bruno_active = False
@@ -381,7 +482,8 @@ class Game:
         self.bruno_laser_cooldown = 0.0
         self.bruno_laser_hit_players: set[int] = set()
         self.scene = ""
-        self.man_x, self.man_y = float(MAN_X), float(MAN_Y)
+        width, height = self.boss_size
+        self.man_x, self.man_y = float((W - width) // 2), float((H - height) // 2)
         self.man_moving = False
         self.walk_distance = 0.0
         self.elapsed = 0.0
@@ -399,6 +501,14 @@ class Game:
         self.tongue_hit_players: set[int] = set()
 
     # ---- players -----------------------------------------------------
+
+    @property
+    def boss_size(self) -> tuple[int, int]:
+        return (MENTOR_W, MENTOR_H) if self.boss_type == "mentor" else (MAN_W, MAN_H)
+
+    @property
+    def base_boss_hp(self) -> int:
+        return self.settings.mentor_hp if self.boss_type == "mentor" else self.settings.boss_hp
 
     @property
     def mouth(self) -> tuple[int, int]:
@@ -508,7 +618,9 @@ class Game:
             return "invalid"
         self.settings = settings
         if self.phase in (LOBBY, ROUND_OVER):
-            self.boss_hp = self.boss_max_hp = settings.boss_hp
+            if self.boss_type != settings.boss_type:
+                self._clear_arena()
+            self.boss_hp = self.boss_max_hp = self.base_boss_hp
             self.bruno_hp = self.bruno_max_hp = settings.bruno_hp
             for p in self.players.values():
                 p.max_hp = settings.player_hp
@@ -536,7 +648,7 @@ class Game:
         self._clear_arena()
         racers = self.connected()
         # Freeze boss health for this attempt, including both final-phase revivals.
-        self.boss_hp = self.boss_max_hp = self.settings.boss_hp * len(racers)
+        self.boss_hp = self.boss_max_hp = self.base_boss_hp * len(racers)
         self.bruno_hp = self.bruno_max_hp = self.settings.bruno_hp * len(racers)
         for p in self.players.values():
             p.alive = False
@@ -549,12 +661,14 @@ class Game:
             p.stamina = p.max_stamina = self.settings.stamina_max
             p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
         # Alternate sides so odd groups differ by only one player.
+        width, _ = self.boss_size
+        boss_start_x = (W - width) // 2
         for side, group in enumerate((racers[::2], racers[1::2])):
             for i, p in enumerate(group):
                 p.alive = True
                 p.hp = p.max_hp
-                p.x = ((MAN_X + MAN_W + W - FLY_W) / 2 if side == 0
-                       else (MAN_X - FLY_W) / 2)
+                p.x = ((boss_start_x + width + W - FLY_W) / 2 if side == 0
+                       else (boss_start_x - FLY_W) / 2)
                 p.y = float(round((i + 0.5) * H / len(group) - FLY_H / 2))
                 p.y = max(0.0, min(H - FLY_H, p.y))
         self.phase = COUNTDOWN
@@ -585,7 +699,7 @@ class Game:
             return
         if self.boss_hp <= 0 and self.scene != "turnstile_absorb" and not self.bruno_active:
             self.phase = MATCH_OVER
-            self.message = "Victory! Тимур defeated!"
+            self.message = "Victory! IT MENTOR defeated!" if self.boss_type == "mentor" else "Victory! Тимур defeated!"
             self.timer = 0.0
             self.tongue_state = "idle"
             self.man_moving = False
@@ -593,6 +707,7 @@ class Game:
             self.turnstiles.clear()
             self.absorption_origins.clear()
             self.balls.clear()
+            self._stop_mentor_attacks()
             self.bruno_laser_firing = False
             self.bruno_laser_warning = 0.0
             self.bruno_laser_target = None
@@ -617,12 +732,14 @@ class Game:
         self.turnstiles.clear()
         self.absorption_origins.clear()
         self.balls.clear()
+        self._stop_mentor_attacks()
         for p in self.players.values():
             p.dx = p.dy = 0
 
     # ---- simulation --------------------------------------------------
 
     def _begin_scene(self, scene: str) -> None:
+        self._stop_mentor_attacks()
         self.bruno_laser_firing = False
         self.bruno_laser_warning = 0.0
         self.bruno_laser_target = None
@@ -840,6 +957,9 @@ class Game:
             boundary = min((p.dash_remaining for p in self.alive()
                             if p.dash_remaining > 0), default=remaining)
             step = min(remaining, boundary)
+            if self.boss_type == "mentor":
+                self._prepare_mentor_attacks()
+                step = min(step, TICK, self.mentor_beam_timer, self.mentor_torpedo_timer)
             if self.bruno_active:
                 step = self._bruno_step_limit(min(step, TICK))
             self._tick(step)
@@ -900,6 +1020,9 @@ class Game:
             self.sad = max(0.0, self.sad - dt)
             self.gulp = max(0.0, self.gulp - dt)
             self.boss_hit = max(0.0, self.boss_hit - dt)
+            if self.boss_type == "mentor":
+                self._tick_mentor(dt)
+                return
             self.bruno_hit = max(0.0, self.bruno_hit - dt)
             laser_sweep = None
             previous = {p.id: (p.x, p.y) for p in self.alive()}
@@ -928,6 +1051,141 @@ class Game:
                 self._update_tongue(dt)
             self._resolve_round()
 
+    # ---- IT MENTOR ---------------------------------------------------
+
+    def _stop_mentor_attacks(self) -> None:
+        self.torpedoes.clear()
+        self.mentor_beam_state = "idle"
+        self.mentor_beam_timer = 0.0
+        self.mentor_beam_hit_players.clear()
+
+    def _prepare_mentor_attacks(self) -> None:
+        if self.phase != PLAYING or not self.alive() or self.boss_hp <= 0:
+            return
+        while self.mentor_beam_timer <= 1e-9:
+            if self.mentor_beam_state in ("cooldown", "idle"):
+                self.mentor_beam_axis = self.rng.choice(("horizontal", "vertical"))
+                self.mentor_beam_state = "warning"
+                self.mentor_beam_timer = self.settings.mentor_beam_warning
+                self.mentor_beam_hit_players.clear()
+            elif self.mentor_beam_state == "warning":
+                self.mentor_beam_state = "active"
+                self.mentor_beam_timer = self.settings.mentor_beam_duration
+            else:
+                self.mentor_beam_state = "cooldown"
+                self.mentor_beam_timer = self.settings.mentor_beam_cooldown
+        if self.mentor_torpedo_timer <= 1e-9:
+            target = self.rng.choice(self.alive())
+            x, y = self.man_x + MENTOR_W / 2, self.man_y + MENTOR_H / 2
+            tx, ty = target.center
+            self.torpedoes.append(Torpedo(x, y, math.atan2((ty - y) * 2, tx - x), target.id))
+            self.mentor_torpedo_timer = self.settings.mentor_torpedo_interval
+
+    def _mentor_health_bursts(self) -> None:
+        if self.boss_hp <= 0:
+            return  # Victory clears the arena; no posthumous attack.
+        while self.mentor_bursts < 4 and self.boss_hp * 5 <= self.boss_max_hp * (4 - self.mentor_bursts):
+            self.mentor_bursts += 1
+            x, y = self.man_x + MENTOR_W / 2, self.man_y + MENTOR_H / 2
+            self.torpedoes.extend(Torpedo(x, y, math.atan2(dy * 2, dx)) for dx, dy in DIRECTIONS)
+
+    def _tick_mentor(self, dt: float) -> None:
+        if not self.alive() or self.boss_hp <= 0:
+            self._resolve_round()
+            return
+        self._prepare_mentor_attacks()
+        previous = {p.id: (p.x, p.y) for p in self.alive()}
+        previous_bosses = ((self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
+        prey = self._closest_fly((self.man_x + MENTOR_W / 2, self.man_y + MENTOR_H / 2))
+        tx, ty = prey.center
+        dx, dy = tx - self.man_x - MENTOR_W / 2, ty - self.man_y - MENTOR_H / 2
+        distance = math.hypot(dx, dy * 2)
+        old_x, old_y = self.man_x, self.man_y
+        factor = min(1.0, self.man_speed * dt / distance) if distance else 0.0
+        self.man_x = max(0.0, min(W - MENTOR_W, self.man_x + dx * factor))
+        self.man_y = max(0.0, min(H - MENTOR_H, self.man_y + dy * factor))
+        travel = math.hypot(self.man_x - old_x, (self.man_y - old_y) * 2)
+        self.man_moving = travel > 1e-9
+        self.walk_distance += travel
+        self._move_flies(dt)
+        self._move_balls(dt, previous_bosses)
+        if self.boss_hp <= 0:
+            self._resolve_round()
+            return
+        if self.mentor_beam_state == "active":
+            self._damage_mentor_beams(previous)
+        self._move_torpedoes(dt, previous)
+        self.mentor_beam_timer = max(0.0, self.mentor_beam_timer - dt)
+        self.mentor_torpedo_timer = max(0.0, self.mentor_torpedo_timer - dt)
+        self._resolve_round()
+        self._prepare_mentor_attacks()
+
+    def _damage_mentor_beams(self, previous: dict[int, tuple[float, float]]) -> None:
+        horizontal = self.mentor_beam_axis == "horizontal"
+        centers = [((H if horizontal else W) * k / 4) for k in (1, 2, 3)]
+        radius = self.settings.mentor_beam_thickness / (4 if horizontal else 2)
+        for p in self.alive():
+            if p.id in self.mentor_beam_hit_players or p.dash_remaining > 0:
+                continue
+            x, y = previous.get(p.id, (p.x, p.y))
+            # Sweep the occupied fly cells, including fast crossings of a narrow strip.
+            for row, (left, right) in enumerate(FLY_ROW_SPANS):
+                start = y + row if horizontal else x + left
+                end = p.y + row if horizontal else p.x + left
+                extent = 1 if horizontal else right - left + 1
+                if any(min(start, end) < center + radius and max(start, end) + extent > center - radius
+                       for center in centers):
+                    if self._damage(p, self.settings.mentor_beam_damage, f"IT MENTOR's beams hit {p.name}"):
+                        self.mentor_beam_hit_players.add(p.id)
+                    break
+
+    def _move_torpedoes(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
+        kept = []
+        for torpedo in self.torpedoes:
+            old_angle = torpedo.angle
+            target = self.players.get(torpedo.target_id)
+            if target is not None and target.alive and target.connected:
+                tx, ty = target.center
+                desired = math.atan2((ty - torpedo.y) * 2, tx - torpedo.x)
+                turn = (desired - torpedo.angle + math.pi) % math.tau - math.pi
+                limit = TORPEDO_TURN_RATE * dt
+                torpedo.angle += max(-limit, min(limit, turn))
+            vx = math.cos(torpedo.angle) * self.settings.mentor_torpedo_speed
+            vy = math.sin(torpedo.angle) * self.settings.mentor_torpedo_speed / 2
+            end_x, end_y = torpedo.x + vx * dt, torpedo.y + vy * dt
+            alive = self.alive()
+            player_travel = max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
+                                            (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2)
+                                 for p in alive), default=0.0)
+            rotation_travel = TORPEDO_RADIUS * abs(torpedo.angle - old_angle)
+            steps = max(1, math.ceil((self.settings.mentor_torpedo_speed * dt + player_travel + rotation_travel) * 2))
+            consumed = False
+            for i in range(steps + 1):
+                progress = i / steps
+                cells = torpedo.cells(torpedo.x + vx * dt * progress, torpedo.y + vy * dt * progress,
+                                      old_angle + (torpedo.angle - old_angle) * progress)
+                for p in alive:
+                    if p.dash_remaining > 0:
+                        continue
+                    old_x, old_y = previous.get(p.id, (p.x, p.y))
+                    px, py = old_x + (p.x - old_x) * progress, old_y + (p.y - old_y) * progress
+                    for col, row, _ in cells:
+                        r = row - int(py)
+                        if 0 <= r < FLY_H:
+                            left, right = FLY_ROW_SPANS[r]
+                            if int(px) + left <= col <= int(px) + right:
+                                self._damage(p, self.settings.mentor_torpedo_damage, f"IT MENTOR's torpedo hit {p.name}")
+                                consumed = True
+                                break
+                    if consumed:
+                        break
+                if consumed:
+                    break
+            if not consumed and any(0 <= col < W and 0 <= row < H for col, row, _ in torpedo.cells(end_x, end_y)):
+                torpedo.x, torpedo.y = end_x, end_y
+                kept.append(torpedo)
+        self.torpedoes = kept
+
     def _move_flies(self, dt: float) -> None:
         for p in self.alive():
             vx, vy = ((p.dash_vx, p.dash_vy) if p.dash_remaining > 0 else
@@ -944,6 +1202,8 @@ class Game:
                 self._eat_at_mouth(p)
 
     def _eat_at_mouth(self, p: Player) -> None:
+        if self.boss_type == "mentor":
+            return
         mouth_x, mouth_y = self.mouth
         touching = p.alive and any(p.touches(mouth_x + dx, mouth_y + dy)
                                    for dx, dy in MOUTH_CELLS)
@@ -983,7 +1243,8 @@ class Game:
     def _move_balls(self, dt: float, previous_bosses=None) -> None:
         previous_man, previous_bruno = previous_bosses or (
             (self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
-        man_shape = ((0, 0), (MAN_W, 0), (MAN_W, MAN_H), (0, MAN_H))
+        width, height = self.boss_size
+        man_shape = ((0, 0), (width, 0), (width, height), (0, height))
         bruno_shape = ((BRUNO_W / 4, 0), (3 * BRUNO_W / 4, 0),
                        (BRUNO_W, BRUNO_H / 2), (3 * BRUNO_W / 4, BRUNO_H),
                        (BRUNO_W / 4, BRUNO_H), (0, BRUNO_H / 2))
@@ -1019,7 +1280,9 @@ class Game:
                 elif not self.bruno_active or self.final_phase:
                     self.boss_hp = max(0, self.boss_hp - 1)
                     self.boss_hit = 0.12
-                    if not self.final_phase and not self.bruno_summoned and 0 < self.boss_hp <= self.boss_max_hp / 2:
+                    if self.boss_type == "mentor":
+                        self._mentor_health_bursts()
+                    elif not self.final_phase and not self.bruno_summoned and 0 < self.boss_hp <= self.boss_max_hp / 2:
                         self.bruno_summoned = True
                         self._begin_scene("bruno_intro")
                         return
@@ -1330,12 +1593,20 @@ class Game:
             "turnstiles": [[math.floor(gate.x), math.floor(gate.y), gate.angle] for gate in self.turnstiles],
             "settings": asdict(self.settings),
             "boss": {"hp": self.boss_hp, "max_hp": self.boss_max_hp,
+                     "type": self.boss_type, "w": self.boss_size[0], "h": self.boss_size[1],
                      "hit": self.boss_hit > 0,
                      "x": self.man_x, "y": self.man_y,
                      "moving": self.man_moving, "step": int(self.walk_distance / 2) % 2,
                      "writing": (self.bruno_active and not self.final_phase) or self.scene == "bruno_intro",
                      "absorbing": self.scene == "turnstile_absorb",
                      "mouth": self.mouth},
+            "mentor": {"beam": {"state": self.mentor_beam_state,
+                                   "axis": self.mentor_beam_axis,
+                                   "timer": round(max(0.0, self.mentor_beam_timer), 3),
+                                   "thickness": self.settings.mentor_beam_thickness,
+                                   "positions": [H * k / 4 if self.mentor_beam_axis == "horizontal" else W * k / 4
+                                                 for k in (1, 2, 3)]},
+                       "torpedoes": [torpedo.cells() for torpedo in self.torpedoes]},
             "bruno": {"active": self.bruno_active, "hp": self.bruno_hp,
                       "max_hp": self.bruno_max_hp, "hit": self.bruno_hit > 0,
                       "x": self.bruno_x, "y": self.bruno_y,

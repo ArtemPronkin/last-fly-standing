@@ -15,14 +15,14 @@
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 15px/1.45 var(--mono); overflow: hidden; }
 [hidden] { display: none !important; }
-button, input { font: inherit; }
+button, input, select { font: inherit; }
 button {
   min-height: 42px; padding: 8px 16px; color: #15130a; background: var(--accent);
   border: 0; border-radius: 3px; font-weight: 700; cursor: pointer;
 }
 button.ghost { color: var(--text); background: transparent; border: 1px solid var(--line); }
 button:disabled { color: var(--muted); background: var(--line); cursor: default; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 #home { height: 100%; display: grid; place-items: center; padding: 16px; overflow: auto; }
 .home-card { width: min(100%, 430px); }
@@ -32,11 +32,12 @@ h1 { margin: 0 0 6px; font-size: 26px; line-height: 1.15; }
 .lead { margin: 0 0 22px; color: var(--muted); }
 label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 13px; }
 .row { display: flex; gap: 8px; }
-input {
+input, select {
   flex: 1; min-width: 0; height: 42px; padding: 0 12px; color: var(--text);
   background: var(--panel); border: 1px solid var(--line); border-radius: 3px;
 }
 .error { min-height: 22px; margin: 10px 0 0; color: var(--danger); font-size: 13px; }
+select { width: 100%; }
 
 #play { position: fixed; inset: 0; }
 #hud { position: absolute; top: max(8px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); z-index: 2;
@@ -172,6 +173,26 @@ canvas { display: block; width: 100%; height: 100%; background: #07090a; cursor:
           <form id="settingsForm" hidden>
             <h3>Room settings</h3>
             <fieldset>
+              <legend>Выбор босса</legend>
+              <label for="settingBossType">Противник<select id="settingBossType"><option value="timur">Тимур и Bruno</option><option value="mentor">IT MENTOR</option></select></label>
+              <p style="font-size:12px">Выбор применяется при следующем старте. ХП босса умножаются на число игроков.</p>
+            </fieldset>
+            <fieldset>
+              <legend>IT MENTOR</legend>
+              <div class="settings-grid">
+                <label for="settingMentorHp">MENTOR HP на игрока<input id="settingMentorHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingMentorBeamThickness">Толщина лучей (ед.)<input id="settingMentorBeamThickness" type="number" min="1" max="20" step="any" required></label>
+                <label for="settingMentorBeamWarning">Проекция лучей (с)<input id="settingMentorBeamWarning" type="number" min="0.1" max="10" step="any" required></label>
+                <label for="settingMentorBeamDuration">Длительность лучей (с)<input id="settingMentorBeamDuration" type="number" min="0.1" max="30" step="any" required></label>
+                <label for="settingMentorBeamCooldown">Пауза после лучей (с)<input id="settingMentorBeamCooldown" type="number" min="0" max="60" step="any" required></label>
+                <label for="settingMentorBeamDamage">Урон лучей ментора<input id="settingMentorBeamDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingMentorTorpedoInterval">Интервал торпед (с)<input id="settingMentorTorpedoInterval" type="number" min="0.1" max="60" step="any" required></label>
+                <label for="settingMentorTorpedoSpeed">Скорость торпед (ед./с)<input id="settingMentorTorpedoSpeed" type="number" min="1" max="200" step="any" required></label>
+                <label for="settingMentorTorpedoDamage">Урон торпед<input id="settingMentorTorpedoDamage" type="number" min="0" max="10000" step="1" required></label>
+              </div>
+              <p style="font-size:12px">Лучи на ¼, ½ и ¾ арены: проекция → атака → пауза. Толщина 2 ед. = 2 столбца или 1 строка. Залп из 8 торпед при 80%, 60%, 40% и 20% ХП.</p>
+            </fieldset>
+            <fieldset>
               <legend>Игроки</legend>
               <div class="settings-grid">
                 <label for="settingPlayerHp">Player HP<input id="settingPlayerHp" type="number" min="1" max="10000" step="1" required></label>
@@ -282,6 +303,35 @@ const BRUNO = [
   "     \\                /     ",
   "       --------------       ",
 ];
+const MENTOR = [
+  "      .-~~~~~-.",
+  "    .'  ////// `.",
+  "   /  ///////   \\",
+  "   | /       \\  |",
+  "   | | -   - |  |",
+  "   \\ | o   o | /",
+  "    \\|   L   |/",
+  "     \\  --- /",
+  "      `-._.-'",
+  "     ___| |___",
+  "   /|| \\   / ||\\",
+  "  / ||  \\V/  || \\",
+  " |  ||  [8]  ||  |",
+  " |  ||       ||  |",
+  " |  |   IT    |  |",
+  " |  | MENTOR  |  |",
+  " |  \\    ___________",
+  "  \\  \\  /  </>     /",
+  "   \\__\\/  HELLO   /",
+  "    | /  WORLD!  /",
+  "    |/__________/",
+  "    |     |    |",
+  "    |     |    |",
+  "    |_____|____|",
+  "     |  | |  |",
+  "    _|  | |  |_",
+  "   /____| |____\\"
+];
 const MAN = [
   "    .___________.",
   "   /   _______   \\",
@@ -331,6 +381,11 @@ let sentDx = 0, sentDy = 0;
 let nextAttackAt = 0;
 let settingsPending = false;
 const SETTING_FIELDS = {
+  boss_type: "settingBossType", mentor_hp: "settingMentorHp",
+  mentor_beam_thickness: "settingMentorBeamThickness", mentor_beam_warning: "settingMentorBeamWarning",
+  mentor_beam_duration: "settingMentorBeamDuration", mentor_beam_cooldown: "settingMentorBeamCooldown",
+  mentor_beam_damage: "settingMentorBeamDamage", mentor_torpedo_interval: "settingMentorTorpedoInterval",
+  mentor_torpedo_speed: "settingMentorTorpedoSpeed", mentor_torpedo_damage: "settingMentorTorpedoDamage",
   turnstile_speed_multiplier: "settingTurnstileSpeed", turnstile_interval_multiplier: "settingTurnstileInterval",
   turnstile_damage: "settingTurnstileDamage",
   bruno_laser_cooldown: "settingLaserCooldown", bruno_laser_duration: "settingLaserDuration", laser_damage: "settingLaserDamage",
@@ -714,7 +769,7 @@ $("cancelSettingsBtn").addEventListener("click", () => { closeSettings(); update
 $("settingsForm").addEventListener("submit", event => {
   event.preventDefault();
   if (settingsPending || state?.host !== myId || !["lobby", "round_over", "match_over"].includes(state.phase) || !$("settingsForm").reportValidity()) return;
-  const settings = Object.fromEntries(Object.entries(SETTING_FIELDS).map(([key, id]) => [key, $(id).valueAsNumber]));
+  const settings = Object.fromEntries(Object.entries(SETTING_FIELDS).map(([key, id]) => [key, key === "boss_type" ? $(id).value : $(id).valueAsNumber]));
   if (send({t: "settings", settings})) {
     settingsPending = true;
     $("settingsStatus").textContent = "Saving…";
@@ -747,7 +802,7 @@ function updateUi() {
   const connected = state.players.filter(p => p.connected).length;
   $("roundLabel").textContent = state.round ? `Attempt ${state.round}` : "Lobby";
   const target = state.bruno.active ? state.bruno : state.boss;
-  const targetName = state.bruno.active ? "Bruno" : "ТИМУР";
+  const targetName = state.boss.type === "mentor" ? "IT MENTOR" : state.bruno.active ? "Bruno" : "ТИМУР";
   $("bossName").textContent = targetName + (state.bruno.laser.warning ? " · ПРИЦЕЛ" : state.bruno.laser.active ? " · ЛАЗЕРЫ" : "");
   $("bossHp").textContent = `${target.hp} / ${target.max_hp} HP`;
   $("bossFill").style.width = `${100 * target.hp / target.max_hp}%`;
@@ -789,6 +844,7 @@ function updateUi() {
   const config = state.settings;
   $("settingsSummary").textContent = `Players ${config.player_hp} HP · Shot ${config.attack_cooldown}s · Стамина ${config.stamina_max}, +${config.stamina_regen}/с · Дэш: ${config.dash_cost}, ${config.dash_duration}с, ${config.dash_distance} ед. · Bosses: Тимур ${config.boss_hp}, Bruno ${config.bruno_hp} HP на игрока (× число игроков при старте/рестарте) · Лазеры: ${config.bruno_laser_duration}с, КД ${config.bruno_laser_cooldown}с · Слежение: лазеры ${config.bruno_laser_speed}, язык ${config.tongue_chase_speed} · Damage: arrow ${config.arrow_damage}, tongue ${config.tongue_damage}, mouth ${config.mouth_damage}, laser ${config.laser_damage}, турникеты ${config.turnstile_damage} · Arrows: speed ×${config.arrow_speed_multiplier}, spawn ×${config.arrow_spawn_multiplier} · ${config.arrow_ramp_seconds}s ramp · Турникеты: скорость ×${config.turnstile_speed_multiplier}, частота ×${config.turnstile_interval_multiplier}`;
   $("settingsSummary").textContent += ` · Скорость игрока: ${config.player_speed} · Кулдаун языка: ${config.tongue_cooldown}с, при турникетах ${config.turnstile_tongue_cooldown}с`;
+  if (config.boss_type === "mentor") $("settingsSummary").textContent = `IT MENTOR · ${config.mentor_hp} HP на игрока · Лучи: толщина ${config.mentor_beam_thickness} ед., проекция ${config.mentor_beam_warning}с, атака ${config.mentor_beam_duration}с, пауза ${config.mentor_beam_cooldown}с, урон ${config.mentor_beam_damage} · Торпеды: каждые ${config.mentor_torpedo_interval}с, скорость ${config.mentor_torpedo_speed}, урон ${config.mentor_torpedo_damage} · Players ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с · Скорость игрока ${config.player_speed} · Дэш ${config.dash_cost} / ${config.stamina_max}`;
   if (showPanel) {
     const defeated = state.phase === "round_over";
     const over = defeated || state.phase === "match_over";
@@ -819,6 +875,11 @@ function updateUi() {
     ? "Тимур поглощает турникеты и восстанавливает HP · Игроки замерли · Урон отключён"
     : "Тимур говорит… Бой на паузе";
   else $("status").textContent = "";
+  if (state.phase === "playing" && me?.alive && !state.feed && state.boss.type === "mentor") {
+    const beam = state.mentor.beam;
+    const phase = {warning: "ПРОЕКЦИЯ — без урона", active: "ЛУЧИ АКТИВНЫ", cooldown: "пауза лучей"}[beam.state] || "";
+    $("status").textContent = `IT MENTOR · ${phase} ${Math.ceil(beam.timer)}с · WASD · ЛКМ: выстрел · Shift: дэш`;
+  }
 }
 
 function resize() {
@@ -935,6 +996,39 @@ function predictMovement(pos, player, dx, dy, dt, sinceState, speed) {
   };
   return moveFly(dashed, dx, dy, dt - dashTime, speed);
 }
+function mentorLines(boss) {
+  if (!boss.moving) return MENTOR;
+  const steps = [
+    ["     / /  |  |", "   _/ /   |  |_", "  /___/   |____\\"],
+    ["     |  |  \\ \\", "    _|  |   \\ \\_", "   /____|    \\___\\"],
+  ];
+  return [...MENTOR.slice(0, 24), ...steps[boss.step]];
+}
+function drawMentor(boss, color) {
+  mentorLines(boss).forEach((line, row) => put(line, boss.x, boss.y + row, boss.hit ? color : boss.hp ? "#67e8f9" : color));
+}
+function mentorBeamRects(beam) {
+  const horizontal = beam.axis === "horizontal";
+  return beam.positions.map(center => horizontal
+    ? {x: 0, y: center - beam.thickness / 4, w: W, h: beam.thickness / 2}
+    : {x: center - beam.thickness / 2, y: 0, w: beam.thickness, h: H});
+}
+function drawMentorHazards(mentor, now) {
+  const beam = mentor.beam;
+  if (["warning", "active"].includes(beam.state)) {
+    const warning = beam.state === "warning";
+    ctx.fillStyle = warning ? (Math.floor(now / 150) % 2 ? "#38bdf822" : "#38bdf811") : "#22d3ee66";
+    mentorBeamRects(beam).forEach(rect => ctx.fillRect(rect.x * cw, rect.y * ch, rect.w * cw, rect.h * ch));
+    for (const center of beam.positions) {
+      if (beam.axis === "horizontal") {
+        for (let x = 0; x < W; x += 2) put(warning ? ":" : "=", x, center - .5, warning ? "#467484" : "#a5f3fc");
+      } else {
+        for (let y = 0; y < H; y++) put(warning ? ":" : "|", center - .5, y, warning ? "#467484" : "#a5f3fc");
+      }
+    }
+  }
+  mentor.torpedoes.forEach(cells => cells.forEach(([x, y, glyph]) => put(glyph, x, y, "#fb923c")));
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - lastFrame) / 1000); lastFrame = now;
@@ -952,12 +1046,17 @@ function frame(now) {
   const bossColor = state.boss.absorbing ? (Math.floor(now / 120) % 2 ? "#fb923c" : "#f87171")
     : state.boss.hp === 0 ? "#64748b" : state.boss.hit ? "#f87171" : "#e7e2d8";
   const bossX = state.boss.x, bossY = state.boss.y;
+  if (state.boss.type === "mentor") {
+    drawMentor(state.boss, bossColor);
+    drawMentorHazards(state.mentor, now);
+  } else {
   MAN.forEach((line, i) => put(face[i] || line, bossX, bossY + i, bossColor));
   const legs = state.boss.moving ? LEGS_WALK[state.boss.step] : LEGS_IDLE;
   legs.forEach((line, i) => put(line, bossX, bossY + MAN.length + i, bossColor));
   if (state.boss.writing) drawWritingProps(bossX, bossY);
   drawBrunoLasers(state.bruno);
   drawBruno(state.bruno);
+  }
   state.balls.forEach(([x, y, color]) => put("●", x, y, playerColor(color)));
   state.arrows.forEach(([x, y, d]) => {
     const [dx, dy, art] = ARROWS[d];
