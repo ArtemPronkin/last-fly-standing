@@ -1,0 +1,339 @@
+import json
+import math
+import random
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+import game as g
+from app import MAX_MESSAGE_CHARS, ROOMS, app
+from zhukov import TheoryQuestion, FlyingKeyboard, QUESTIONS, ZHUKOV_ART, BOOK_ART, glyph_cells
+
+
+def fighting(players=1, **settings):
+    game = g.Game(random.Random(17))
+    group = [game.add_player(f"P{i}") for i in range(players)]
+    assert game.update_settings(group[0].id, {"boss_type": "zhukov", "player_hp": 100,
+        "zhukov_speed": 0, "zhukov_question_damage": 0, "zhukov_keyboard_damage": 0} | settings) is None
+    assert game.start(group[0].id)
+    game.tick(g.COUNTDOWN_SECONDS)
+    game.zhukov_question_timer = 1000
+    for i, player in enumerate(group):
+        player.x, player.y = 10 + i * 10, 50
+    return game, group
+
+
+def hit(game, count):
+    game.balls = [g.Ball(game.man_x + g.ZHUKOV_W / 2, game.man_y + g.ZHUKOV_H / 2, 1, 0, 0) for _ in range(count)]
+    game.tick(0)
+
+
+def until_book_hits(game, player):
+    for _ in range(60):
+        game.tick()
+        if player.stunned_until > game.elapsed:
+            return
+    pytest.fail("Book did not stun the target")
+
+
+def test_questions_are_full_catalog_and_are_packaged_with_docker():
+    data = Path(g.__file__).with_name("java-core-questions.txt")
+    assert QUESTIONS == tuple(line for line in data.read_text(encoding="utf-8-sig").splitlines() if line)
+    assert len(QUESTIONS) == 64 and "Контракт и свойства equals/hashCode?" in QUESTIONS
+    dockerfile = Path(g.__file__).with_name("Dockerfile").read_text()
+    assert "zhukov.py java-core-questions.txt" in dockerfile
+    assert len(ZHUKOV_ART) == 20 and " |    КИРИЛЛ     || |" in ZHUKOV_ART
+
+
+def test_zhukov_scales_health_once_and_does_not_run_other_boss_attacks():
+    game, group = fighting(3)
+    assert game.boss_hp == game.boss_max_hp == 900
+    assert game.snapshot()["boss"]["type"] == "zhukov"
+    game.add_player("Late")
+    game.disconnect(group[-1].id)
+    assert game.boss_max_hp == 900
+    game.tick(1)
+    assert not game.arrows and not game.turnstiles and not game.torpedoes and not game.bruno_active
+    assert game.tongue_state == "idle"
+
+
+def test_only_time_changes_states_and_drink_heals_current_health_with_cap():
+    game, _ = fighting()
+    hit(game, 200)
+    assert game.boss_hp == 100 and game.zhukov_state == "preparation" and game.phase == g.PLAYING
+    game.tick(30 - 1e-6)
+    assert game.phase == g.PLAYING
+    game.tick(1e-6)
+    assert game.scene == "zhukov_drink"
+    game.tick(g.DRINK_SECONDS / 2)
+    assert game.boss_hp == 110
+    game.tick(g.DRINK_SECONDS / 2)
+    assert game.boss_hp == 120 and game.zhukov_state == "interview"
+    assert game.phase == g.PLAYING and game.zhukov_stage_timer == 30
+    game.boss_hp = 290
+    game.zhukov_state = "preparation"
+    game.zhukov_stage_timer = .01
+    game.tick(.01)
+    game.tick(g.DRINK_SECONDS)
+    assert game.boss_hp == 300
+
+
+def test_drink_is_immune_blocks_controls_and_freezes_questions():
+    game, (player,) = fighting(zhukov_stage_duration=1)
+    question = TheoryQuestion("GC?", 5, 5, 1, 0, 33)
+    game.questions = [question]
+    game.tick(1)
+    assert game.scene == "zhukov_drink"
+    before = question.x, question.y, question.angle, player.x, player.y, player.hp
+    assert not game.attack(player.id, 100, 30) and not game.dash(player.id)
+    assert not game._damage(player, 1000, "cutscene")
+    game.set_input(player.id, 1, 0)
+    game.tick(.5)
+    assert before == (question.x, question.y, question.angle, player.x, player.y, player.hp)
+    assert player.dx == 0
+
+
+def test_interview_types_without_walking_then_throws_at_farthest_player():
+    game, (near, far) = fighting(2, zhukov_stage_duration=1, zhukov_speed=100)
+    game.zhukov_state = "interview"
+    near.x, near.y, far.x, far.y = 110, 28, 0, 0
+    before = game.man_x, game.man_y
+    game.tick(.2)
+    first = game.snapshot()["zhukov"]["typing"]
+    game.tick(.2)
+    assert game.snapshot()["zhukov"]["typing"] != first
+    game.tick(.6)
+    assert (game.man_x, game.man_y) == before and not game.man_moving
+    assert game.scene == "zhukov_return" and game.message == "Мы напишем вам позже"
+    game.tick(g.RETURN_SECONDS)
+    assert game.zhukov_state == "preparation" and game.phase == g.PLAYING
+    assert len(game.flying_keyboards) == 1
+    keyboard = game.flying_keyboards[0]
+    assert keyboard.vx < 0 and keyboard.vy < 0
+    assert keyboard.vx * (far.center[1] - keyboard.y) == pytest.approx(keyboard.vy * (far.center[0] - keyboard.x))
+    assert math.hypot(keyboard.vx, keyboard.vy * 2) == pytest.approx(60)
+
+
+def test_book_stuns_for_exact_duration_blocks_actions_then_movement_resumes():
+    game, (player, other) = fighting(2)
+    player.x, player.y = 108, 28
+    other.x, other.y = 140, 28
+    until_book_hits(game, player)
+    assert player.hp == 99 and player.stunned_until - game.elapsed == pytest.approx(.5)
+    assert game._zhukov_target() is other
+    assert not game.attack(player.id, 100, 30) and not game.dash(player.id)
+    state = game.snapshot()["players"][0]
+    assert state["stunned"] and state["stun_remaining"] == .5
+    x = player.x
+    game.set_input(player.id, 1, 0)
+    game.tick(.5)
+    assert player.x == x and not game.snapshot()["players"][0]["stunned"]
+    game.tick(.1)
+    assert player.x == pytest.approx(x + 3.8)
+
+
+def test_book_damage_zero_still_stuns_but_dash_prevents_damage_and_stun():
+    game, (player,) = fighting(zhukov_book_damage=0)
+    player.x, player.y = 108, 28
+    until_book_hits(game, player)
+    assert player.hp == 100
+    game, (player,) = fighting()
+    player.x, player.y = 108, 28
+    game.tick(0)
+    game.tick(.25)
+    assert game.dash(player.id)
+    game.tick(.25)
+    assert player.hp == 100 and player.stunned_until == 0
+
+
+def test_book_locks_aim_so_fly_can_escape_and_does_not_attack_disconnected_target():
+    game, (player, other) = fighting(2)
+    player.x, player.y = 108, 28
+    game.tick(0)
+    assert game.zhukov_book_target == player.id
+    player.x, player.y = 0, 0
+    game.tick(.6)
+    assert player.hp == 100 and player.stunned_until == 0
+    game.disconnect(player.id)
+    assert game._zhukov_target() is other
+
+
+def test_book_trigger_radius_sweeps_fast_crossing_and_speed_is_configurable():
+    game, (player,) = fighting(zhukov_book_radius=5, zhukov_speed=12)
+    player.x, player.y = 150, 50
+    old = game.man_x, game.man_y
+    game.tick(.1)
+    assert math.hypot(game.man_x - old[0], (game.man_y - old[1]) * 2) == pytest.approx(1.2)
+    game.man_x, game.man_y = 90, 20
+    player.x, player.y = 125, 28
+    game._update_zhukov_book(.1, {player.id: (70, 28)}, (90, 20))
+    assert game.zhukov_book_target == player.id
+
+
+@pytest.mark.parametrize("state", ["preparation", "interview"])
+def test_questions_embarrass_or_reflect_exactly_opposite_without_damaging_boss(state):
+    game, _ = fighting()
+    game.zhukov_state = state
+    question = TheoryQuestion("?", game.man_x - 5, game.man_y + 5, 14, 0, 123)
+    game.questions = [question]
+    before = game.boss_hp
+    game._move_questions(1, {}, (game.man_x, game.man_y))
+    assert game.boss_hp == before
+    if state == "preparation":
+        assert not game.questions and game.zhukov_blush > 0
+    else:
+        assert game.questions == [question] and question.reflected
+        assert math.hypot(question.vx, question.vy * 2) == pytest.approx(56)
+        assert question.vx < 0
+        old_velocity = question.vx, question.vy
+        game.man_x = 0
+        game._move_questions(.1, {}, (0, game.man_y))
+        assert (question.vx, question.vy) == old_velocity
+
+
+def test_spawn_uses_catalog_random_colors_and_rotating_visible_letters():
+    game, _ = fighting()
+    for _ in range(20):
+        game._spawn_question()
+    assert all(q.text in QUESTIONS and 0 <= q.hue < 360 for q in game.questions)
+    assert len({q.hue for q in game.questions}) > 1
+    question = game.questions[0]
+    angle = question.angle
+    game._move_questions(.1, {}, (game.man_x, game.man_y))
+    assert question.angle != angle
+    cells = glyph_cells(("JAVA",), 50, 20, math.pi / 2)
+    assert len({row for _, row, _ in cells}) > 1
+    assert len({col for col, _, _ in cells}) == 1
+
+
+def test_moving_boss_cannot_skip_question_between_frames():
+    game, _ = fighting()
+    game.man_x, game.man_y = 100, 20
+    game.questions = [TheoryQuestion("?", 80, 25, 0, 0, 42)]
+    game._move_questions(0, {}, (40, 20))
+    assert not game.questions and game.zhukov_blush > 0
+
+
+def test_reflected_question_sweeps_fast_fly_and_dash_does_not_consume_hit():
+    game, (player,) = fighting(zhukov_question_damage=7)
+    player.x, player.y = 40, 10
+    question = TheoryQuestion("?", 0, 11, 1000, 0, 10, reflected=True)
+    game.questions = [question]
+    game._move_questions(.1, {}, (game.man_x, game.man_y))
+    assert player.hp == 93 and player.id in question.hit_players
+    question.x, question.y, question.vx, question.vy = 42, 11, 0, 0
+    question.hit_players.clear()
+    assert game.dash(player.id)
+    game._move_questions(0, {}, (game.man_x, game.man_y))
+    assert player.hp == 93 and player.id not in question.hit_players
+    player.dash_remaining = 0
+    game._move_questions(0, {}, (game.man_x, game.man_y))
+    assert player.hp == 86
+
+
+def test_flying_keyboard_hits_first_player_only():
+    game, (first, second) = fighting(2, zhukov_keyboard_damage=9)
+    first.x, first.y, second.x, second.y = 40, 10, 80, 10
+    keyboard = FlyingKeyboard(0, 11, 1000, 0)
+    result, _ = game._sweep_zhukov_projectile(keyboard, .1, {})
+    assert result == "consumed" and first.hp == 91 and second.hp == 100
+
+
+def test_death_terminator_lasts_three_seconds_is_immune_and_only_finishes_once():
+    game, (player,) = fighting(zhukov_hp=2)
+    game._spawn_question()
+    game.flying_keyboards = [FlyingKeyboard(50, 10, 10, 0)]
+    hit(game, 50)
+    assert game.phase == g.CUTSCENE and game.scene == "zhukov_death" and game.timer == 3
+    assert not game.questions and not game.flying_keyboards and not game.balls
+    assert not game.attack(player.id, 100, 30) and not game._damage(player, 1000, "death scene")
+    game.tick(3 - 1e-6)
+    assert game.phase == g.CUTSCENE
+    game.tick(1e-6)
+    assert game.phase == g.MATCH_OVER and game.message == "Victory! Кирилл Жуков defeated!"
+    game._resolve_round()
+    assert game.phase == g.MATCH_OVER
+    assert game.start(player.id)
+    assert game.boss_hp == 2 and not game.zhukov_dead and not player.stunned_until
+    assert game.zhukov_state == "preparation" and game.zhukov_stage_timer == 30
+
+
+def test_defeat_and_new_boss_selection_clear_all_new_state():
+    game, (player,) = fighting()
+    game._spawn_question()
+    game.flying_keyboards = [FlyingKeyboard(50, 10, 10, 0)]
+    player.stunned_until = game.elapsed + 2
+    game._eliminate(player, "down")
+    game.tick(0)
+    assert game.phase == g.ROUND_OVER and not game.questions and not game.flying_keyboards
+    assert game.update_settings(player.id, {"boss_type": "mentor"}) is None
+    assert game.start(player.id)
+    assert game.boss_type == "mentor" and not player.stunned_until
+
+
+def test_disconnect_during_death_does_not_restart_or_interrupt_final_animation():
+    game, (player,) = fighting(zhukov_hp=1)
+    hit(game, 1)
+    game.disconnect(player.id)
+    game.tick(1)
+    assert game.scene == "zhukov_death" and game.timer == 2
+    game.tick(2)
+    assert game.phase == g.MATCH_OVER
+
+
+@pytest.mark.parametrize("high", [False, True])
+def test_all_zhukov_setting_boundaries_are_accepted(high):
+    values = dict(zip(("zhukov_hp", "zhukov_speed", "zhukov_book_radius", "zhukov_book_damage",
+                       "zhukov_stun_duration", "zhukov_book_cooldown", "zhukov_stage_duration",
+                       "zhukov_heal_percent", "zhukov_question_interval", "zhukov_question_speed",
+                       "zhukov_question_damage", "zhukov_ricochet_multiplier", "zhukov_keyboard_damage"),
+                      (10000, 200, 80, 10000, 5, 30, 300, 100, 10, 100, 10000, 10, 10000)
+                      if high else (1, 0, 1, 0, 0, .1, 1, 0, .2, 1, 0, 1, 0)))
+    game, (player,) = fighting()
+    game.phase = g.ROUND_OVER
+    assert game.update_settings(player.id, values) is None
+    assert asdict(game.settings) | values == asdict(game.settings)
+
+
+@pytest.mark.parametrize("key,bad", [
+    ("zhukov_hp", 0), ("zhukov_hp", 2.5), ("zhukov_speed", -1), ("zhukov_speed", math.nan),
+    ("zhukov_book_radius", 0), ("zhukov_book_radius", 81), ("zhukov_book_damage", True),
+    ("zhukov_stun_duration", 6), ("zhukov_book_cooldown", 0), ("zhukov_stage_duration", 0),
+    ("zhukov_heal_percent", 101), ("zhukov_heal_percent", -1), ("zhukov_question_interval", 0),
+    ("zhukov_question_speed", "14"), ("zhukov_question_damage", .1),
+    ("zhukov_ricochet_multiplier", .5), ("zhukov_keyboard_damage", -1),
+])
+def test_invalid_settings_are_atomic(key, bad):
+    game, (player,) = fighting()
+    game.phase = g.ROUND_OVER
+    before = game.settings
+    assert game.update_settings(player.id, {"boss_hp": 999, key: bad}) == "invalid"
+    assert game.settings == before
+
+
+def test_full_settings_payload_fits_and_zhukov_is_isolated_between_rooms():
+    with TestClient(app) as client:
+        code, other = [client.post("/api/rooms").json()["code"] for _ in range(2)]
+        with client.websocket_connect(f"/ws/{code}") as host, client.websocket_connect(f"/ws/{code}") as guest:
+            host.send_json({"t": "join", "name": "Host"})
+            welcome = host.receive_json()
+            guest.send_json({"t": "join", "name": "Guest"})
+            guest.receive_json()
+            config = asdict(g.RoomSettings().updated({"boss_type": "zhukov", "zhukov_hp": 400}))
+            payload = json.dumps({"t": "settings", "settings": config}, indent=1)
+            assert len(payload) < MAX_MESSAGE_CHARS
+            host.send_text(payload)
+            for _ in range(120):
+                state = guest.receive_json()
+                if state.get("boss", {}).get("type") == "zhukov":
+                    break
+            assert state["boss"]["hp"] == 400 and state["settings"] == config
+            assert ROOMS[other].game.boss_type == "timur"
+            assert ROOMS[code].game.start(welcome["id"])
+            assert ROOMS[code].game.boss_max_hp == 800
+        ROOMS[code].task.cancel()
+        ROOMS[other].task.cancel()

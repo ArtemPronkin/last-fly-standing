@@ -7,6 +7,9 @@ import random
 import secrets
 from dataclasses import asdict, dataclass, field, replace
 from itertools import count
+from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
+                    TERMINATOR_ART, QUESTIONS, TheoryQuestion, FlyingKeyboard,
+                    glyph_cells, BOOK_WINDUP, BOOK_SWING, DRINK_SECONDS, RETURN_SECONDS, DEATH_SECONDS)
 
 W, H = 200, 60
 TICK = 1 / 30
@@ -126,6 +129,19 @@ CUTSCENE = "cutscene"
 @dataclass(frozen=True)
 class RoomSettings:
     boss_type: str = "timur"
+    zhukov_hp: int = 300
+    zhukov_speed: float = 18.0
+    zhukov_book_radius: float = 24.0
+    zhukov_book_damage: int = 1
+    zhukov_stun_duration: float = .5
+    zhukov_book_cooldown: float = 1.5
+    zhukov_stage_duration: float = 30.0
+    zhukov_heal_percent: float = 20.0
+    zhukov_question_interval: float = .8
+    zhukov_question_speed: float = 14.0
+    zhukov_question_damage: int = 1
+    zhukov_ricochet_multiplier: float = 4.0
+    zhukov_keyboard_damage: int = 1
     mentor_hp: int = 300
     mentor_beam_thickness: float = 2.0
     mentor_beam_duration: float = 5.0
@@ -164,6 +180,13 @@ class RoomSettings:
 
     def updated(self, values: object) -> RoomSettings:
         limits = {
+            "zhukov_hp": (1, 10000), "zhukov_speed": (0, 200),
+            "zhukov_book_radius": (1, 80), "zhukov_book_damage": (0, 10000),
+            "zhukov_stun_duration": (0, 5), "zhukov_book_cooldown": (.1, 30),
+            "zhukov_stage_duration": (1, 300), "zhukov_heal_percent": (0, 100),
+            "zhukov_question_interval": (.2, 10), "zhukov_question_speed": (1, 100),
+            "zhukov_question_damage": (0, 10000), "zhukov_ricochet_multiplier": (1, 10),
+            "zhukov_keyboard_damage": (0, 10000),
             "mentor_hp": (1, 10000),
             "mentor_beam_thickness": (1, 20),
             "mentor_beam_duration": (0.1, 30),
@@ -205,14 +228,15 @@ class RoomSettings:
         cleaned = {}
         for key, value in values.items():
             if key == "boss_type":
-                if value not in ("timur", "mentor"):
+                if value not in ("timur", "mentor", "zhukov"):
                     raise ValueError("Unknown boss")
                 cleaned[key] = value
                 continue
             low, high = limits[key]
             if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
                 raise ValueError("Setting outside allowed range")
-            if key in ("mentor_hp", "mentor_beam_damage", "mentor_torpedo_damage",
+            if key in ("zhukov_hp", "zhukov_book_damage", "zhukov_question_damage", "zhukov_keyboard_damage",
+                       "mentor_hp", "mentor_beam_damage", "mentor_torpedo_damage",
                        "player_hp", "boss_hp", "bruno_hp", "arrow_damage",
                        "tongue_damage", "mouth_damage", "laser_damage", "turnstile_damage", "arrow_ramp_seconds"):
                 if value != int(value):
@@ -279,6 +303,7 @@ class Player:
     dash_remaining: float = 0.0
     dash_vx: float = 0.0
     dash_vy: float = 0.0
+    stunned_until: float = 0.0
 
     def touches(self, col: int, row: int) -> bool:
         r = row - int(self.y)
@@ -453,6 +478,21 @@ class Game:
 
     def _clear_arena(self) -> None:
         self.boss_type = self.settings.boss_type
+        self.questions: list[TheoryQuestion] = []
+        self.flying_keyboards: list[FlyingKeyboard] = []
+        self.zhukov_state = "preparation"
+        self.zhukov_stage_timer = self.settings.zhukov_stage_duration
+        self.zhukov_question_timer = .4
+        self.zhukov_blush = 0.0
+        self.zhukov_book_timer = 0.0
+        self.zhukov_book_cooldown = 0.0
+        self.zhukov_book_target: int | None = None
+        self.zhukov_book_spot = (W / 2, H / 2)
+        self.zhukov_heal_from = 0
+        self.zhukov_heal_amount = 0
+        self.zhukov_dead = False
+        self.zhukov_book_flash = 0.0
+        self.zhukov_book_struck = False
         self.torpedoes: list[Torpedo] = []
         self.mentor_beam_state = "cooldown"
         self.mentor_beam_timer = 0.0
@@ -504,10 +544,14 @@ class Game:
 
     @property
     def boss_size(self) -> tuple[int, int]:
+        if self.boss_type == "zhukov":
+            return ZHUKOV_W, ZHUKOV_H
         return (MENTOR_W, MENTOR_H) if self.boss_type == "mentor" else (MAN_W, MAN_H)
 
     @property
     def base_boss_hp(self) -> int:
+        if self.boss_type == "zhukov":
+            return self.settings.zhukov_hp
         return self.settings.mentor_hp if self.boss_type == "mentor" else self.settings.boss_hp
 
     @property
@@ -568,7 +612,7 @@ class Game:
     def attack(self, pid: int, target_x: object = None, target_y: object = None) -> bool:
         p = self.players.get(pid)
         if (self.phase != PLAYING or (self.boss_hp <= 0 and not self.bruno_active) or p is None or
-                not p.alive or not p.connected or self.elapsed + 1e-9 < p.next_attack_at):
+                not p.alive or not p.connected or self.elapsed < p.stunned_until or self.elapsed + 1e-9 < p.next_attack_at):
             return False
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) or
                not 0 <= value <= limit
@@ -590,7 +634,7 @@ class Game:
     def dash(self, pid: int) -> bool:
         p = self.players.get(pid)
         if (self.phase != PLAYING or p is None or not p.alive or not p.connected or
-                p.dash_remaining > 0 or p.stamina + 1e-9 < self.settings.dash_cost):
+                self.elapsed < p.stunned_until or p.dash_remaining > 0 or p.stamina + 1e-9 < self.settings.dash_cost):
             return False
         dx, dy = (p.dx, p.dy) if p.dx or p.dy else (0, -1)
         length = math.hypot(dx, dy)
@@ -658,6 +702,7 @@ class Game:
             p.in_mouth = False
             p.dx = p.dy = 0
             p.next_attack_at = 0.0
+            p.stunned_until = 0.0
             p.stamina = p.max_stamina = self.settings.stamina_max
             p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
         # Alternate sides so odd groups differ by only one player.
@@ -688,12 +733,19 @@ class Game:
             p.hp = p.max_hp = self.settings.player_hp
             p.hit_until = 0.0
             p.in_mouth = False
+            p.stunned_until = 0.0
             p.stamina = p.max_stamina = self.settings.stamina_max
             p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
         if self.host_id not in self.players:
             self.host_id = next(iter(self.players), None)
 
     def _resolve_round(self) -> None:
+        if self.boss_type == "zhukov" and self.boss_hp <= 0:
+            if not self.zhukov_dead:
+                self.zhukov_dead = True
+                self._stop_zhukov_attacks()
+                self._begin_scene("zhukov_death")
+            return
         if self.boss_hp <= 0 and self.turnstiles_active and not self.final_phase and self.alive():
             self._begin_absorption()
             return
@@ -733,6 +785,7 @@ class Game:
         self.absorption_origins.clear()
         self.balls.clear()
         self._stop_mentor_attacks()
+        self._stop_zhukov_attacks()
         for p in self.players.values():
             p.dx = p.dy = 0
 
@@ -751,6 +804,9 @@ class Game:
             "turnstile_intro": (TURNSTILE_INTRO_SECONDS, TURNSTILE_INTRO_TEXT),
             "turnstile_absorb": (ABSORPTION_SECONDS, "ААААААА!!!"),
             "final_intro": (FINAL_INTRO_SECONDS, FINAL_INTRO_TEXT),
+            "zhukov_drink": (DRINK_SECONDS, "Прибухнуть перед собесом…"),
+            "zhukov_return": (RETURN_SECONDS, "Мы напишем вам позже"),
+            "zhukov_death": (DEATH_SECONDS, "I will be back"),
         }[scene]
         self.arrows.clear()
         if scene != "turnstile_absorb":
@@ -957,6 +1013,14 @@ class Game:
             boundary = min((p.dash_remaining for p in self.alive()
                             if p.dash_remaining > 0), default=remaining)
             step = min(remaining, boundary)
+            stun_boundary = min((p.stunned_until - self.elapsed for p in self.alive()
+                                 if p.stunned_until > self.elapsed + 1e-9), default=step)
+            step = min(step, stun_boundary)
+            if self.boss_type == "zhukov":
+                step = min(step, TICK, max(1e-9, self.zhukov_stage_timer),
+                           max(1e-9, self.zhukov_question_timer))
+                if self.zhukov_book_timer > 1e-9:
+                    step = min(step, self.zhukov_book_timer)
             if self.boss_type == "mentor":
                 self._prepare_mentor_attacks()
                 step = min(step, TICK, self.mentor_beam_timer, self.mentor_torpedo_timer)
@@ -976,6 +1040,9 @@ class Game:
 
     def _tick(self, dt: float) -> None:
         if self.phase == CUTSCENE:
+            if self.scene.startswith("zhukov_"):
+                self._tick_zhukov_scene(dt)
+                return
             if not self.alive():
                 self._resolve_round()
                 return
@@ -1020,6 +1087,9 @@ class Game:
             self.sad = max(0.0, self.sad - dt)
             self.gulp = max(0.0, self.gulp - dt)
             self.boss_hit = max(0.0, self.boss_hit - dt)
+            if self.boss_type == "zhukov":
+                self._tick_zhukov(dt)
+                return
             if self.boss_type == "mentor":
                 self._tick_mentor(dt)
                 return
@@ -1050,6 +1120,229 @@ class Game:
             if self.boss_hp > 0 and (not self.bruno_active or self.final_phase):
                 self._update_tongue(dt)
             self._resolve_round()
+
+    # ---- Kirill Zhukov -----------------------------------------------
+
+    def _stop_zhukov_attacks(self) -> None:
+        self.questions.clear()
+        self.flying_keyboards.clear()
+        self.zhukov_book_target = None
+        self.zhukov_book_timer = self.zhukov_book_flash = 0.0
+
+    def _zhukov_target(self) -> Player | None:
+        eligible = [p for p in self.alive() if p.connected and p.stunned_until <= self.elapsed + 1e-9]
+        x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
+        return min(eligible, key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2), default=None)
+
+    def _tick_zhukov_scene(self, dt: float) -> None:
+        scene = self.scene
+        if scene != "zhukov_death" and not self.alive():
+            self._resolve_round()
+            return
+        self.timer = max(0.0, self.timer - dt)
+        if scene == "zhukov_drink":
+            progress = 1 - self.timer / DRINK_SECONDS
+            self.boss_hp = min(self.boss_max_hp, self.zhukov_heal_from + round(self.zhukov_heal_amount * progress))
+        if self.timer > 1e-9:
+            return
+        if scene == "zhukov_death":
+            self.phase, self.scene = MATCH_OVER, ""
+            self.message = "Victory! Кирилл Жуков defeated!"
+            return
+        self.zhukov_state = "interview" if scene == "zhukov_drink" else "preparation"
+        self.zhukov_book_cooldown = 0.0
+        if scene == "zhukov_return" and self.alive():
+            x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
+            target = max(self.alive(), key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2))
+            dx, dy = target.center[0] - x, target.center[1] - y
+            distance = math.hypot(dx, dy * 2) or 1.0
+            self.flying_keyboards.append(FlyingKeyboard(x, y, dx / distance * 60, dy / distance * 60))
+        self.zhukov_stage_timer = self.settings.zhukov_stage_duration
+        self.phase, self.scene, self.message = PLAYING, "", ""
+
+    @staticmethod
+    def _cells_hit_fly(cells, x: float, y: float) -> bool:
+        for col, row, _ in cells:
+            r = row - int(y)
+            if 0 <= r < FLY_H:
+                left, right = FLY_ROW_SPANS[r]
+                if int(x) + left <= col <= int(x) + right:
+                    return True
+        return False
+
+    def _zhukov_book_cells(self):
+        hand = self.man_x + ZHUKOV_W + 5, self.man_y + 11
+        if self.zhukov_book_flash > 0:
+            return glyph_cells(BOOK_ART, *self.zhukov_book_spot)
+        if self.zhukov_book_timer > 0:
+            progress = max(0.0, min(1.0, 1 - self.zhukov_book_timer / BOOK_SWING))
+            return glyph_cells(BOOK_ART, hand[0] + (self.zhukov_book_spot[0] - hand[0]) * progress,
+                               hand[1] + (self.zhukov_book_spot[1] - hand[1]) * progress)
+        return glyph_cells(BOOK_ART, *hand)
+
+    def _update_zhukov_book(self, dt: float, previous, previous_boss=None) -> None:
+        self.zhukov_book_cooldown = max(0.0, self.zhukov_book_cooldown - dt)
+        self.zhukov_book_flash = max(0.0, self.zhukov_book_flash - dt)
+        if self.zhukov_book_timer > 0:
+            old_timer = self.zhukov_book_timer
+            self.zhukov_book_timer = max(0.0, self.zhukov_book_timer - dt)
+            player = self.players.get(self.zhukov_book_target)
+            if self.zhukov_book_timer < BOOK_SWING and not self.zhukov_book_struck:
+                if player and player.alive and player.connected and player.dash_remaining <= 0:
+                    px, py = previous.get(player.id, (player.x, player.y))
+                    hand = self.man_x + ZHUKOV_W + 5, self.man_y + 11
+                    first, last = max(0.0, 1 - old_timer / BOOK_SWING), min(1.0, 1 - self.zhukov_book_timer / BOOK_SWING)
+                    reach = math.hypot(self.zhukov_book_spot[0] - hand[0], (self.zhukov_book_spot[1] - hand[1]) * 2)
+                    steps = max(1, math.ceil((reach * (last - first) + math.hypot(player.x - px, (player.y - py) * 2)) * 2))
+                    touching = False
+                    for i in range(steps + 1):
+                        t = i / steps
+                        progress = first + (last - first) * t
+                        cells = glyph_cells(BOOK_ART, hand[0] + (self.zhukov_book_spot[0] - hand[0]) * progress,
+                                            hand[1] + (self.zhukov_book_spot[1] - hand[1]) * progress)
+                        if self._cells_hit_fly(cells, px + (player.x - px) * t, py + (player.y - py) * t):
+                            touching = True
+                            break
+                    if touching:
+                        hit = self._damage(player, self.settings.zhukov_book_damage, f"Джава методичка: {player.name}")
+                        self.zhukov_book_struck = True
+                        if player.alive and (hit or self.settings.zhukov_book_damage == 0):
+                            player.stunned_until = self.elapsed + self.settings.zhukov_stun_duration
+                            player.dash_remaining = player.dash_vx = player.dash_vy = 0.0
+            if self.zhukov_book_timer <= 1e-9:
+                self.zhukov_book_flash = .2
+                self.zhukov_book_target = None
+                self.zhukov_book_cooldown = self.settings.zhukov_book_cooldown
+            return
+        target = self._zhukov_target()
+        if target is not None and self.zhukov_book_cooldown <= 1e-9:
+            x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
+            px, py = previous.get(target.id, (target.x, target.y))
+            bx, by = previous_boss or (self.man_x, self.man_y)
+            ax, ay = int(px) + FLY_W // 2 - bx - ZHUKOV_W / 2, (int(py) + FLY_H // 2 - by - ZHUKOV_H / 2) * 2
+            dx, dy = target.center[0] - x - ax, (target.center[1] - y) * 2 - ay
+            fraction = max(0.0, min(1.0, -(ax * dx + ay * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+            if math.hypot(ax + dx * fraction, ay + dy * fraction) <= self.settings.zhukov_book_radius:
+                self.zhukov_book_target = target.id
+                self.zhukov_book_spot = target.center
+                self.zhukov_book_timer = BOOK_WINDUP + BOOK_SWING
+                self.zhukov_book_struck = False
+
+    def _spawn_question(self) -> None:
+        edge = self.rng.randrange(4)
+        x, y = ((0.0, self.rng.uniform(0, H)), (float(W - 1), self.rng.uniform(0, H)),
+                (self.rng.uniform(0, W), 0.0), (self.rng.uniform(0, W), float(H - 1)))[edge]
+        self.questions.append(TheoryQuestion(self.rng.choice(QUESTIONS), x, y, 0, 0,
+                                             self.rng.randrange(360), self.rng.uniform(0, math.tau)))
+
+    def _sweep_zhukov_projectile(self, projectile, dt: float, previous, previous_boss=None):
+        x, y, angle = projectile.x, projectile.y, projectile.angle
+        keyboard = isinstance(projectile, FlyingKeyboard)
+        radius = 24 if keyboard else len(projectile.text) / 2
+        rotation = .9 * dt
+        travel = math.hypot(projectile.vx * dt, projectile.vy * dt * 2) + radius * rotation
+        if previous_boss is not None:
+            travel += math.hypot(self.man_x - previous_boss[0], (self.man_y - previous_boss[1]) * 2)
+        travel += max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
+                                  (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2) for p in self.alive()), default=0)
+        steps = max(1, math.ceil(travel * 2))
+        for i in range(steps + 1):
+            t = i / steps
+            nx, ny = x + projectile.vx * dt * t, y + projectile.vy * dt * t
+            cells = projectile.cells(nx, ny, angle + rotation * t)
+            for player in self.alive():
+                if player.dash_remaining > 0 or (not keyboard and player.id in projectile.hit_players):
+                    continue
+                px, py = previous.get(player.id, (player.x, player.y))
+                if self._cells_hit_fly(cells, px + (player.x - px) * t, py + (player.y - py) * t):
+                    damage = self.settings.zhukov_keyboard_damage if keyboard else self.settings.zhukov_question_damage
+                    hit = self._damage(player, damage, f"{'Клавиатура' if keyboard else 'Вопрос Java Core'}: {player.name}")
+                    if keyboard:
+                        return "consumed", t
+                    if hit or damage == 0:
+                        projectile.hit_players.add(player.id)
+            if previous_boss is not None and not projectile.reflected:
+                bx = previous_boss[0] + (self.man_x - previous_boss[0]) * t
+                by = previous_boss[1] + (self.man_y - previous_boss[1]) * t
+                if any(bx <= col < bx + ZHUKOV_W and by <= row < by + ZHUKOV_H for col, row, _ in cells):
+                    projectile.x, projectile.y, projectile.angle = nx, ny, angle + rotation * t
+                    return "boss", t
+        projectile.x, projectile.y = x + projectile.vx * dt, y + projectile.vy * dt
+        projectile.angle += rotation
+        return "moved", 1.0
+
+    def _move_questions(self, dt: float, previous, previous_boss) -> None:
+        kept = []
+        for question in self.questions:
+            if not question.reflected:
+                dx, dy = self.man_x + ZHUKOV_W / 2 - question.x, self.man_y + ZHUKOV_H / 2 - question.y
+                distance = math.hypot(dx, dy * 2)
+                if distance > 1e-9:
+                    question.vx, question.vy = dx / distance * self.settings.zhukov_question_speed, dy / distance * self.settings.zhukov_question_speed
+                elif math.hypot(question.vx, question.vy * 2) <= 1e-9:
+                    question.vx = self.settings.zhukov_question_speed
+            result, fraction = self._sweep_zhukov_projectile(question, dt, previous, previous_boss)
+            if result == "boss":
+                if self.zhukov_state == "preparation":
+                    self.zhukov_blush = 1.2
+                    continue
+                question.reflected = True
+                question.hit_players.clear()
+                question.vx *= -self.settings.zhukov_ricochet_multiplier
+                question.vy *= -self.settings.zhukov_ricochet_multiplier
+                mid = {p.id: (previous.get(p.id, (p.x, p.y))[0] * (1 - fraction) + p.x * fraction,
+                              previous.get(p.id, (p.x, p.y))[1] * (1 - fraction) + p.y * fraction) for p in self.alive()}
+                self._sweep_zhukov_projectile(question, dt * (1 - fraction), mid)
+            if any(0 <= col < W and 0 <= row < H for col, row, _ in question.cells()):
+                kept.append(question)
+        self.questions = kept
+
+    def _tick_zhukov(self, dt: float) -> None:
+        if not self.alive() or self.boss_hp <= 0:
+            self._resolve_round()
+            return
+        previous = {p.id: (p.x, p.y) for p in self.alive()}
+        previous_boss = self.man_x, self.man_y
+        self.man_moving = False
+        self.zhukov_blush = max(0.0, self.zhukov_blush - dt)
+        target = self._zhukov_target()
+        if self.zhukov_state == "preparation" and target and self.zhukov_book_timer <= 0:
+            x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
+            nx, ny = chase_point((x, y), target.center, self.settings.zhukov_speed, dt)
+            self.man_x, self.man_y = max(0.0, min(W - ZHUKOV_W, nx - ZHUKOV_W / 2)), max(0.0, min(H - ZHUKOV_H, ny - ZHUKOV_H / 2))
+            travel = math.hypot(self.man_x - previous_boss[0], (self.man_y - previous_boss[1]) * 2)
+            self.man_moving = travel > 1e-9
+            self.walk_distance += travel
+        self._move_flies(dt)
+        self._move_balls(dt, (previous_boss, (self.bruno_x, self.bruno_y)))
+        if self.phase != PLAYING:
+            return
+        if self.zhukov_state == "preparation":
+            self._update_zhukov_book(dt, previous, previous_boss)
+        self._move_questions(dt, previous, previous_boss)
+        kept = []
+        for keyboard in self.flying_keyboards:
+            result, _ = self._sweep_zhukov_projectile(keyboard, dt, previous)
+            if result != "consumed" and any(0 <= c < W and 0 <= r < H for c, r, _ in keyboard.cells()):
+                kept.append(keyboard)
+        self.flying_keyboards = kept
+        self._resolve_round()
+        if self.phase != PLAYING:
+            return
+        self.zhukov_question_timer -= dt
+        if self.zhukov_question_timer <= 1e-9:
+            self._spawn_question()
+            self.zhukov_question_timer = self.settings.zhukov_question_interval
+        self.zhukov_stage_timer = max(0.0, self.zhukov_stage_timer - dt)
+        if self.zhukov_stage_timer <= 1e-9:
+            self.zhukov_book_target = None
+            self.zhukov_book_timer = self.zhukov_book_flash = 0.0
+            if self.zhukov_state == "preparation":
+                self.zhukov_heal_from = self.boss_hp
+                self.zhukov_heal_amount = round(self.boss_hp * self.settings.zhukov_heal_percent / 100)
+                self._begin_scene("zhukov_drink")
+            else:
+                self._begin_scene("zhukov_return")
 
     # ---- IT MENTOR ---------------------------------------------------
 
@@ -1188,6 +1481,8 @@ class Game:
 
     def _move_flies(self, dt: float) -> None:
         for p in self.alive():
+            if p.stunned_until > 0 and p.stunned_until > self.elapsed - dt + 1e-9:
+                continue
             vx, vy = ((p.dash_vx, p.dash_vy) if p.dash_remaining > 0 else
                       (p.dx * self.settings.player_speed, p.dy * self.settings.player_speed / 2))
             # Check the entire path, including its start, so a fast fly cannot
@@ -1202,7 +1497,7 @@ class Game:
                 self._eat_at_mouth(p)
 
     def _eat_at_mouth(self, p: Player) -> None:
-        if self.boss_type == "mentor":
+        if self.boss_type in ("mentor", "zhukov"):
             return
         mouth_x, mouth_y = self.mouth
         touching = p.alive and any(p.touches(mouth_x + dx, mouth_y + dy)
@@ -1282,6 +1577,10 @@ class Game:
                     self.boss_hit = 0.12
                     if self.boss_type == "mentor":
                         self._mentor_health_bursts()
+                    elif self.boss_type == "zhukov":
+                        if self.boss_hp <= 0:
+                            self._resolve_round()
+                            return
                     elif not self.final_phase and not self.bruno_summoned and 0 < self.boss_hp <= self.boss_max_hp / 2:
                         self.bruno_summoned = True
                         self._begin_scene("bruno_intro")
@@ -1607,6 +1906,17 @@ class Game:
                                    "positions": [H * k / 4 if self.mentor_beam_axis == "horizontal" else W * k / 4
                                                  for k in (1, 2, 3)]},
                        "torpedoes": [torpedo.cells() for torpedo in self.torpedoes]},
+            "zhukov": {"state": self.zhukov_state, "stage_timer": round(self.zhukov_stage_timer, 3),
+                       "blush": self.zhukov_blush > 0,
+                       "typing": "log.info()" if int(self.elapsed * 6) % 2 == 0 else "sout",
+                       "scene_progress": max(0.0, min(1.0, 1 - self.timer / (
+                           DRINK_SECONDS if self.scene == "zhukov_drink" else
+                           DEATH_SECONDS if self.scene == "zhukov_death" else RETURN_SECONDS))),
+                       "book_warning": self.zhukov_book_timer > BOOK_SWING,
+                       "book": self._zhukov_book_cells() if self.boss_type == "zhukov" and
+                               self.zhukov_state == "preparation" and not self.scene else [],
+                       "questions": [{"cells": q.cells(), "hue": q.hue, "reflected": q.reflected} for q in self.questions],
+                       "keyboards": [keyboard.cells() for keyboard in self.flying_keyboards]},
             "bruno": {"active": self.bruno_active, "hp": self.bruno_hp,
                       "max_hp": self.bruno_max_hp, "hit": self.bruno_hit > 0,
                       "x": self.bruno_x, "y": self.bruno_y,
@@ -1637,6 +1947,8 @@ class Game:
                 "dashing": p.dash_remaining > 0,
                 "dash_remaining": round(p.dash_remaining, 4),
                 "dash_vx": p.dash_vx, "dash_vy": p.dash_vy,
+                "stunned": self.elapsed + 1e-9 < p.stunned_until,
+                "stun_remaining": round(max(0.0, p.stunned_until - self.elapsed), 4),
             } for p in self.players.values()],
             "arrows": [[math.floor(a.x), math.floor(a.y),
                         DIRECTIONS.index((a.dx, a.dy)) if (a.dx, a.dy) in DIRECTIONS else 0]

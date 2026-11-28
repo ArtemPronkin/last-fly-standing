@@ -68,3 +68,13 @@ test("cutscenes, countdown and spectators cannot shoot", () => {
   t.events.pointerdown(t.pointer());
   assert.equal(t.messages.length, 0);
 });
+
+test("stunned flies cannot shoot until the server releases the stun", () => {
+  const t = setup();
+  t.state.players[0].stunned = true;
+  t.events.pointerdown(t.pointer());
+  assert.equal(t.messages.length, 0);
+  t.state.players[0].stunned = false;
+  t.events.pointerdown(t.pointer());
+  assert.equal(t.messages.length, 1);
+});

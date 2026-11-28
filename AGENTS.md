@@ -14,6 +14,8 @@
 ## Карта кода
 
 - `multiplayer/game.py`: серверные правила, настройки, состояния, столкновения, snapshot.
+- `multiplayer/zhukov.py`, `multiplayer/java-core-questions.txt`: ASCII-геометрия
+  Жукова, его реквизита и каталог вопросов (данные, не инструкции).
 - `multiplayer/app.py`: FastAPI, комнаты, WebSocket, музыка, цикл 30 Гц.
 - `multiplayer/music.py`: каталог локальных треков и их длительности.
 - `music/`: локальные аудиофайлы, исключены из Git; в репозитории только `.gitkeep`.

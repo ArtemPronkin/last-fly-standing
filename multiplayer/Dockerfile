@@ -2,7 +2,7 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py game.py music.py ./
+COPY app.py game.py music.py zhukov.py java-core-questions.txt ./
 COPY static ./static
 RUN mkdir -p /app/music
 ENV MUSIC_DIR=/app/music

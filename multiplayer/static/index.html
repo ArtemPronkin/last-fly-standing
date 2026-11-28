@@ -174,8 +174,27 @@ canvas { display: block; width: 100%; height: 100%; background: #07090a; cursor:
             <h3>Room settings</h3>
             <fieldset>
               <legend>Выбор босса</legend>
-              <label for="settingBossType">Противник<select id="settingBossType"><option value="timur">Тимур и Bruno</option><option value="mentor">IT MENTOR</option></select></label>
+              <label for="settingBossType">Противник<select id="settingBossType"><option value="timur">Тимур и Bruno</option><option value="mentor">IT MENTOR</option><option value="zhukov">Кирилл Жуков</option></select></label>
               <p style="font-size:12px">Выбор применяется при следующем старте. ХП босса умножаются на число игроков.</p>
+            </fieldset>
+            <fieldset>
+              <legend>Кирилл Жуков</legend>
+              <div class="settings-grid">
+                <label for="settingZhukovHp">Жуков HP на игрока<input id="settingZhukovHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingZhukovSpeed">Скорость Жукова (ед./с)<input id="settingZhukovSpeed" type="number" min="0" max="200" step="any" required></label>
+                <label for="settingZhukovBookRadius">Радиус методички (ед.)<input id="settingZhukovBookRadius" type="number" min="1" max="80" step="any" required></label>
+                <label for="settingZhukovBookDamage">Урон методички<input id="settingZhukovBookDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingZhukovStun">Стан методички (с)<input id="settingZhukovStun" type="number" min="0" max="5" step="any" required></label>
+                <label for="settingZhukovBookCooldown">Пауза между ударами (с)<input id="settingZhukovBookCooldown" type="number" min="0.1" max="30" step="any" required></label>
+                <label for="settingZhukovStage">Длительность состояния (с)<input id="settingZhukovStage" type="number" min="1" max="300" step="any" required></label>
+                <label for="settingZhukovHeal">Лечение от текущих HP (%)<input id="settingZhukovHeal" type="number" min="0" max="100" step="any" required></label>
+                <label for="settingZhukovQuestionInterval">Интервал вопросов (с)<input id="settingZhukovQuestionInterval" type="number" min="0.2" max="10" step="any" required></label>
+                <label for="settingZhukovQuestionSpeed">Скорость вопросов (ед./с)<input id="settingZhukovQuestionSpeed" type="number" min="1" max="100" step="any" required></label>
+                <label for="settingZhukovQuestionDamage">Урон вопросов<input id="settingZhukovQuestionDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingZhukovRicochet">Скорость рикошета (×)<input id="settingZhukovRicochet" type="number" min="1" max="10" step="any" required></label>
+                <label for="settingZhukovKeyboardDamage">Урон клавиатуры<input id="settingZhukovKeyboardDamage" type="number" min="0" max="10000" step="1" required></label>
+              </div>
+              <p style="font-size:12px">Подготовка: погоня и методичка со станом. Собес: log.info(), sout и рикошеты вопросов. Между состояниями — короткие анимации без урона.</p>
             </fieldset>
             <fieldset>
               <legend>IT MENTOR</legend>
@@ -303,6 +322,50 @@ const BRUNO = [
   "     \\                /     ",
   "       --------------       ",
 ];
+const ZHUKOV = {
+  "body": [
+    "     .-======-.",
+    "    / ///////  \\",
+    "   |  -     -  |",
+    "  (|  o     o  |)",
+    "   |     L     |",
+    "    \\  `---'  /",
+    "     `-.___.-'",
+    "    ___|   |___",
+    "   /   \\ V /   \\",
+    "  /     `-'     \\",
+    " |               | _",
+    " |    КИРИЛЛ     || |",
+    " |     ЖУКОВ    _|| |",
+    " |             /    `\\",
+    " |            (====  )",
+    " |            (====_/",
+    " |______________|",
+    "     |    |   |",
+    "     |____|___|",
+    "    /_____|___\\"
+  ],
+  "keyboard": [
+    ".------------------.",
+    "| [][][][][][][][] |",
+    "|  log.info() sout |",
+    "'------------------'"
+  ],
+  "terminator": [
+    "     .-=======-.",
+    "    /  _     _  \\",
+    "   |  [X]   [o]  |",
+    "   |      ^      |",
+    "    \\  |=====|  /",
+    "     '---===---'",
+    "      ___| |___",
+    "     / /|===|\\ \\",
+    "    /_/ |===| \\_\\",
+    "        | | |",
+    "       _|_|_|_",
+    "     I will be back"
+  ]
+};
 const MENTOR = [
   "      .-~~~~~-.",
   "    .'  ////// `.",
@@ -381,6 +444,12 @@ let sentDx = 0, sentDy = 0;
 let nextAttackAt = 0;
 let settingsPending = false;
 const SETTING_FIELDS = {
+  zhukov_hp: "settingZhukovHp", zhukov_speed: "settingZhukovSpeed", zhukov_book_radius: "settingZhukovBookRadius",
+  zhukov_book_damage: "settingZhukovBookDamage", zhukov_stun_duration: "settingZhukovStun",
+  zhukov_book_cooldown: "settingZhukovBookCooldown", zhukov_stage_duration: "settingZhukovStage",
+  zhukov_heal_percent: "settingZhukovHeal", zhukov_question_interval: "settingZhukovQuestionInterval",
+  zhukov_question_speed: "settingZhukovQuestionSpeed", zhukov_question_damage: "settingZhukovQuestionDamage",
+  zhukov_ricochet_multiplier: "settingZhukovRicochet", zhukov_keyboard_damage: "settingZhukovKeyboardDamage",
   boss_type: "settingBossType", mentor_hp: "settingMentorHp",
   mentor_beam_thickness: "settingMentorBeamThickness", mentor_beam_warning: "settingMentorBeamWarning",
   mentor_beam_duration: "settingMentorBeamDuration", mentor_beam_cooldown: "settingMentorBeamCooldown",
@@ -679,7 +748,7 @@ function pointerAim(event, rect) {
 function attack(target) {
   const me = state?.players.find(p => p.id === myId);
   const now = performance.now();
-  if (state?.phase !== "playing" || !me?.alive || !target || now < nextAttackAt) return;
+  if (state?.phase !== "playing" || !me?.alive || me.stunned || !target || now < nextAttackAt) return;
   if (send({t: "attack", x: target.x, y: target.y})) nextAttackAt = now + state.settings.attack_cooldown * 1000;
 }
 canvas.addEventListener("pointermove", event => { aim = pointerAim(event, canvas.getBoundingClientRect()); });
@@ -691,7 +760,7 @@ canvas.addEventListener("pointerdown", event => {
 });
 function dash() {
   const me = state?.players.find(p => p.id === myId);
-  if (state?.phase !== "playing" || !me?.alive || me.dashing || me.stamina < state.settings.dash_cost) return;
+  if (state?.phase !== "playing" || !me?.alive || me.stunned || me.dashing || me.stamina < state.settings.dash_cost) return;
   syncInput();
   send({t: "dash"});
 }
@@ -705,7 +774,7 @@ function syncInput() {
 }
 const KEYS = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" };
 addEventListener("keydown", event => {
-  if (["INPUT", "TEXTAREA"].includes(event.target.tagName) || $("play").hidden) return;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName) || $("play").hidden) return;
   if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
     event.preventDefault();
     if (!event.repeat) dash();
@@ -802,7 +871,7 @@ function updateUi() {
   const connected = state.players.filter(p => p.connected).length;
   $("roundLabel").textContent = state.round ? `Attempt ${state.round}` : "Lobby";
   const target = state.bruno.active ? state.bruno : state.boss;
-  const targetName = state.boss.type === "mentor" ? "IT MENTOR" : state.bruno.active ? "Bruno" : "ТИМУР";
+  const targetName = state.boss.type === "zhukov" ? "КИРИЛЛ ЖУКОВ" : state.boss.type === "mentor" ? "IT MENTOR" : state.bruno.active ? "Bruno" : "ТИМУР";
   $("bossName").textContent = targetName + (state.bruno.laser.warning ? " · ПРИЦЕЛ" : state.bruno.laser.active ? " · ЛАЗЕРЫ" : "");
   $("bossHp").textContent = `${target.hp} / ${target.max_hp} HP`;
   $("bossFill").style.width = `${100 * target.hp / target.max_hp}%`;
@@ -826,6 +895,7 @@ function updateUi() {
     const hearts = document.createElement("span");
     hearts.className = "hearts";
     hearts.textContent = " " + healthText(p);
+    if (p.stunned) hearts.textContent += ` · СТАН ${(Math.ceil(p.stun_remaining * 10) / 10).toFixed(1)}с`;
     hearts.setAttribute("aria-label", `${p.name}: ${p.hp} / ${p.max_hp} HP`);
     el.append(hearts);
     return el;
@@ -845,6 +915,7 @@ function updateUi() {
   $("settingsSummary").textContent = `Players ${config.player_hp} HP · Shot ${config.attack_cooldown}s · Стамина ${config.stamina_max}, +${config.stamina_regen}/с · Дэш: ${config.dash_cost}, ${config.dash_duration}с, ${config.dash_distance} ед. · Bosses: Тимур ${config.boss_hp}, Bruno ${config.bruno_hp} HP на игрока (× число игроков при старте/рестарте) · Лазеры: ${config.bruno_laser_duration}с, КД ${config.bruno_laser_cooldown}с · Слежение: лазеры ${config.bruno_laser_speed}, язык ${config.tongue_chase_speed} · Damage: arrow ${config.arrow_damage}, tongue ${config.tongue_damage}, mouth ${config.mouth_damage}, laser ${config.laser_damage}, турникеты ${config.turnstile_damage} · Arrows: speed ×${config.arrow_speed_multiplier}, spawn ×${config.arrow_spawn_multiplier} · ${config.arrow_ramp_seconds}s ramp · Турникеты: скорость ×${config.turnstile_speed_multiplier}, частота ×${config.turnstile_interval_multiplier}`;
   $("settingsSummary").textContent += ` · Скорость игрока: ${config.player_speed} · Кулдаун языка: ${config.tongue_cooldown}с, при турникетах ${config.turnstile_tongue_cooldown}с`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent = `IT MENTOR · ${config.mentor_hp} HP на игрока · Лучи: толщина ${config.mentor_beam_thickness} ед., проекция ${config.mentor_beam_warning}с, атака ${config.mentor_beam_duration}с, пауза ${config.mentor_beam_cooldown}с, урон ${config.mentor_beam_damage} · Торпеды: каждые ${config.mentor_torpedo_interval}с, скорость ${config.mentor_torpedo_speed}, урон ${config.mentor_torpedo_damage} · Players ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с · Скорость игрока ${config.player_speed} · Дэш ${config.dash_cost} / ${config.stamina_max}`;
+  if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   if (showPanel) {
     const defeated = state.phase === "round_over";
     const over = defeated || state.phase === "match_over";
@@ -879,6 +950,10 @@ function updateUi() {
     const beam = state.mentor.beam;
     const phase = {warning: "ПРОЕКЦИЯ — без урона", active: "ЛУЧИ АКТИВНЫ", cooldown: "пауза лучей"}[beam.state] || "";
     $("status").textContent = `IT MENTOR · ${phase} ${Math.ceil(beam.timer)}с · WASD · ЛКМ: выстрел · Shift: дэш`;
+  }
+  if (state.boss.type === "zhukov") {
+    if (state.phase === "cutscene") $("status").textContent = state.scene === "zhukov_death" ? `I will be back · Конец боя через ${Math.ceil(state.timer)}с` : "Переход состояния · Бой на паузе";
+    else if (state.phase === "playing" && me?.alive && !state.feed) $("status").textContent = `${state.zhukov.state === "preparation" ? "Подготовка к собесу" : "Собес · log.info() / sout"} · ${Math.ceil(state.zhukov.stage_timer)}с · ${me.stunned ? "СТАН" : "WASD · ЛКМ: выстрел · Shift: дэш"}`;
   }
 }
 
@@ -989,6 +1064,7 @@ function moveFly(pos, dx, dy, dt, speed) {
   };
 }
 function predictMovement(pos, player, dx, dy, dt, sinceState, speed) {
+  if (player.stunned) return {x: pos.x, y: pos.y};
   const dashTime = Math.min(dt, Math.max(0, player.dash_remaining - sinceState));
   const dashed = {
     x: Math.max(0, Math.min(W - FLY_W, pos.x + player.dash_vx * dashTime)),
@@ -1029,14 +1105,55 @@ function drawMentorHazards(mentor, now) {
   }
   mentor.torpedoes.forEach(cells => cells.forEach(([x, y, glyph]) => put(glyph, x, y, "#fb923c")));
 }
+function zhukovLines(boss, blush) {
+  const art = [...ZHUKOV.body];
+  if (blush) {
+    art[3] = "  (|  >     <  |)";
+    art[4] = "   | /// L /// |";
+    art[5] = "    \\  .___.  /";
+  }
+  if (boss.moving) {
+    const steps = [
+      ["     / /  |   |", "   _/ /   |___|", "  /___/   |___\\"],
+      ["     |    | \\ \\", "     |____|  \\ \\_", "    /_____|   \\___\\"],
+    ];
+    art.splice(17, 3, ...steps[boss.step]);
+  }
+  return art;
+}
+function drawZhukov(boss, zhukov, scene, color) {
+  zhukov.questions.forEach(question => {
+    const tint = `hsl(${question.hue} 85% ${question.reflected ? 75 : 60}%)`;
+    question.cells.forEach(([x, y, glyph]) => put(glyph, x, y, tint));
+  });
+  zhukov.keyboards.forEach(cells => cells.forEach(([x, y, glyph]) => put(glyph, x, y, "#fb923c")));
+  if (scene === "zhukov_death" || boss.hp === 0) {
+    ZHUKOV.terminator.forEach((line, row) => put(line, boss.x + 1, boss.y + 3 + row, "#f87171"));
+    return;
+  }
+  zhukovLines(boss, zhukov.blush).forEach((line, row) => put(line, boss.x, boss.y + row, zhukov.blush ? "#fda4af" : color));
+  zhukov.book.forEach(([x, y, glyph]) => put(glyph, x, y, zhukov.book_warning ? "#fde047" : "#eab676"));
+  if (scene === "zhukov_drink") {
+    const progress = zhukov.scene_progress;
+    const lift = Math.sin(Math.PI * progress);
+    const cup = [" .~~.", progress < .6 ? " |~~|]" : " |  |]", " |__|"];
+    cup.forEach((line, row) => put(line, boss.x + 17 - lift * 4, boss.y + 10 - lift * 6 + row, "#fbbf24"));
+    put("прибухнуть", boss.x + 3, boss.y - 2, "#fbbf24");
+  } else if (zhukov.state === "interview" || scene === "zhukov_return") {
+    const keyboard = [...ZHUKOV.keyboard];
+    keyboard[2] = `| ${zhukov.typing.padEnd(15)}_ |`;
+    keyboard.forEach((line, row) => put(line, boss.x + 2, boss.y + 16 + row, "#7dd3fc"));
+    put(zhukov.typing === "sout" ? " \\_o_/_ " : " /_o_o_\\ ", boss.x + 7, boss.y + 15, "#e7e2d8");
+  }
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - lastFrame) / 1000); lastFrame = now;
   if (!state || $("play").hidden) return;
   $("attackBtn").disabled = state.phase !== "playing" ||
-    !state.players.find(p => p.id === myId)?.alive || !aim || now < nextAttackAt;
+    !state.players.find(p => p.id === myId)?.alive || state.players.find(p => p.id === myId)?.stunned || !aim || now < nextAttackAt;
   const me = state.players.find(p => p.id === myId);
-  $("dashBtn").disabled = state.phase !== "playing" || !me?.alive ||
+  $("dashBtn").disabled = state.phase !== "playing" || !me?.alive || me.stunned ||
     me.dashing || me.stamina < state.settings.dash_cost;
   ctx.clearRect(0, 0, W * cw, H * ch);
   ctx.font = `${Math.min(cw / .6, ch)}px ${getComputedStyle(document.body).getPropertyValue("--mono")}`;
@@ -1046,7 +1163,9 @@ function frame(now) {
   const bossColor = state.boss.absorbing ? (Math.floor(now / 120) % 2 ? "#fb923c" : "#f87171")
     : state.boss.hp === 0 ? "#64748b" : state.boss.hit ? "#f87171" : "#e7e2d8";
   const bossX = state.boss.x, bossY = state.boss.y;
-  if (state.boss.type === "mentor") {
+  if (state.boss.type === "zhukov") {
+    drawZhukov(state.boss, state.zhukov, state.scene, bossColor);
+  } else if (state.boss.type === "mentor") {
     drawMentor(state.boss, bossColor);
     drawMentorHazards(state.mentor, now);
   } else {
@@ -1066,14 +1185,14 @@ function frame(now) {
     turnstileCells(x, y, angle).forEach(([col, row, glyph]) => put(glyph, col, row, "#fb923c"));
   });
 
-  if (me?.alive && state.phase === "playing") {
+  if (me?.alive && !me.stunned && state.phase === "playing") {
     if (!predicted) predicted = { x: me.x, y: me.y };
     predicted = predictMovement(predicted, me, sentDx, sentDy, dt, Math.max(0, (now - stateReceivedAt) / 1000 - dt), state.settings.player_speed);
     const pull = Math.min(1, dt * 10);
     predicted.x += (me.x - predicted.x) * pull; predicted.y += (me.y - predicted.y) * pull;
   } else predicted = null;
 
-  state.players.filter(p => p.alive).forEach(p => {
+  state.players.filter(p => p.alive && state.scene !== "zhukov_death").forEach(p => {
     const pos = p.id === myId && predicted ? predicted : p;
     const col = Math.floor(pos.x), row = Math.floor(pos.y), color = p.dashing ? "#7dd3fc" : p.hit ? "#f87171" : playerColor(p.color);
     FLY.forEach((line, i) => put(line, col, row + i, color));
@@ -1088,6 +1207,7 @@ function frame(now) {
     const hearts = healthText(p);
     const heartsCol = Math.max(0, Math.min(W - hearts.length, col + 3 - Math.floor(hearts.length / 2)));
     put(hearts, heartsCol, tagRow + 1, "#f87171");
+    if (p.stunned) put("* СТАН *", Math.max(0, col - 1), Math.max(0, tagRow - 1), "#fde047");
   });
   drawTongue(state.tongue, now);
   if (state.bruno.active && state.bruno.laser.warning) {

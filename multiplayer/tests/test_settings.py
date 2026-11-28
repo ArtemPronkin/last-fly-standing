@@ -14,7 +14,14 @@ import game as g  # noqa: E402
 from app import ROOMS, app  # noqa: E402
 
 
-DEFAULTS = {
+ZHUKOV_DEFAULTS = {
+    "zhukov_hp": 300, "zhukov_speed": 18, "zhukov_book_radius": 24,
+    "zhukov_book_damage": 1, "zhukov_stun_duration": .5, "zhukov_book_cooldown": 1.5,
+    "zhukov_stage_duration": 30, "zhukov_heal_percent": 20,
+    "zhukov_question_interval": .8, "zhukov_question_speed": 14,
+    "zhukov_question_damage": 1, "zhukov_ricochet_multiplier": 4, "zhukov_keyboard_damage": 1,
+}
+DEFAULTS = ZHUKOV_DEFAULTS | {
     "boss_type": "timur",
     "mentor_hp": 300,
     "mentor_beam_thickness": 2,
@@ -52,7 +59,7 @@ DEFAULTS = {
     "arrow_spawn_multiplier": 2.0,
     "arrow_ramp_seconds": 120,
 }
-CUSTOM = {
+CUSTOM = ZHUKOV_DEFAULTS | {
     "boss_type": "timur",
     "mentor_hp": 500,
     "mentor_beam_thickness": 4,

@@ -43,6 +43,7 @@ node --test multiplayer/tests/test_music_client.cjs
 node --test multiplayer/tests/test_movement_client.cjs
 node --test multiplayer/tests/test_shooting_client.cjs
 node --test multiplayer/tests/test_mentor_client.cjs
+node --test multiplayer/tests/test_zhukov_client.cjs
 ```
 
 На Linux/macOS команда pytest такая же с `.venv/bin/python`.
@@ -55,6 +56,7 @@ node --test multiplayer/tests/test_mentor_client.cjs
 | Базовое движение, стрелы, выстрелы | `test_game.py` |
 | Прицел мышью/касанием, прямой полёт и блокировка снарядов | `test_shooting.py`, `test_shooting_client.cjs` |
 | Выбор IT MENTOR, лучи, торпеды, пороги ХП и ASCII-анимация | `test_mentor.py`, `test_mentor_client.cjs` |
+| Жуков: методичка, стан, вопросы, лечение и финал | `test_zhukov.py`, `test_zhukov_client.cjs`, `test_shooting_client.cjs` |
 | Настраиваемая скорость и предсказание движения | `test_settings.py`, `test_movement_client.cjs` |
 | HP и укусы | `test_health.py`, `test_mouth.py` |
 | Стамина, длительность и защита дэша | `test_dash.py` |
@@ -86,6 +88,10 @@ node --test multiplayer/tests/test_mentor_client.cjs
 безвредную проекцию и активные лучи обеих ориентаций, паузу после их окончания,
 торпеды без подсветки цели и залпы при снижении ХП. После поражения/победы
 проверь повторный старт и обратное переключение на Тимура.
+Для Жукова временно сократи длительность состояния до 3–5 с и снизь ХП босса.
+Проверь смену лица от вопросов, видимость методички, стан и возврат управления,
+печать `log.info()`/`sout`, ускоренные рикошеты, анимацию лечения, надпись
+«Мы напишем вам позже», бросок клавиатуры и терминатора на 3 с до меню победы.
 
 При механике, связанной с сетью, открой комнату в двух отдельных сессиях и проверь
 хоста/гостя, изоляцию другой комнаты и переподключение. Для музыки отдельно проверь
