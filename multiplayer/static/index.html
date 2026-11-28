@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0d0f">
+<title>Last Fly Standing</title>
+<style>
+:root {
+  --bg: #0b0d0f; --panel: #14181c; --line: #2b3238; --text: #e7e2d8;
+  --muted: #8d969e; --accent: #fde047; --danger: #f87171;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.45 var(--mono); overflow: hidden; }
+[hidden] { display: none !important; }
+button, input { font: inherit; }
+button {
+  min-height: 42px; padding: 8px 16px; color: #15130a; background: var(--accent);
+  border: 0; border-radius: 3px; font-weight: 700; cursor: pointer;
+}
+button.ghost { color: var(--text); background: transparent; border: 1px solid var(--line); }
+button:disabled { color: var(--muted); background: var(--line); cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#home { height: 100%; display: grid; place-items: center; padding: 16px; overflow: auto; }
+.home-card { width: min(100%, 430px); }
+.logo { margin: 0 0 18px; color: var(--muted); font-size: 12px; line-height: 1.2; white-space: pre; }
+.logo b { color: #4ade80; font-weight: 400; } .logo i { color: var(--accent); font-style: normal; }
+h1 { margin: 0 0 6px; font-size: 26px; line-height: 1.15; }
+.lead { margin: 0 0 22px; color: var(--muted); }
+label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 13px; }
+.row { display: flex; gap: 8px; }
+input {
+  flex: 1; min-width: 0; height: 42px; padding: 0 12px; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 3px;
+}
+.error { min-height: 22px; margin: 10px 0 0; color: var(--danger); font-size: 13px; }
+
+#play { position: fixed; inset: 0; }
+#hud { position: absolute; top: max(8px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); z-index: 2;
+  display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; background: rgba(7, 9, 10, .78); border-radius: 3px; }
+.party { display: flex; align-items: center; gap: 12px; }
+#playerTools { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 18px; }
+#musicControls { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+#musicControls label { margin: 0; font-size: 12px; }
+#musicVolume { flex: none; width: 90px; height: 24px; padding: 0; accent-color: #38bdf8; }
+#musicLevel { min-width: 30px; color: var(--muted); }
+#musicResume { min-height: 28px; padding: 2px 8px; font-size: 11px; }
+#bossBar { width: min(100%, 600px); align-self: center; display: flex; gap: 16px; }
+#primaryBossBar, #timurBar { flex: 1; min-width: 0; }
+.boss-label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 13px; }
+.boss-label strong { color: var(--danger); letter-spacing: 3px; }
+#bossHealth, #timurHealth { height: 12px; overflow: hidden; background: #32191c; border: 1px solid #74343b; border-radius: 2px; }
+#bossFill, #timurFill { width: 100%; height: 100%; background: #ef4444; transition: width .15s linear; }
+#roundLabel { color: var(--muted); white-space: nowrap; }
+#scores { display: flex; gap: 6px 14px; flex: 1; flex-wrap: wrap; min-width: 0; max-height: 20vh; overflow: auto; }
+.score { white-space: nowrap; font-size: 13px; }
+.score.out { opacity: .45; text-decoration: line-through; }
+.hearts { color: #f87171; }
+#staminaBar { width: min(100%, 220px); align-self: center; }
+#staminaLabel { display: flex; justify-content: space-between; gap: 10px; color: #7dd3fc; font-size: 12px; }
+#staminaHealth { height: 7px; background: #10232c; border: 1px solid #27566c; }
+#staminaFill { width: 100%; height: 100%; background: #38bdf8; }
+#stageWrap { position: absolute; inset: 0; }
+#stage { position: absolute; inset: 0; }
+canvas { display: block; width: 100%; height: 100%; background: #07090a; }
+#overlay { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 60px 12px 36px; pointer-events: none; }
+.panel {
+  width: min(100%, 440px); max-height: 100%; overflow: auto; padding: 18px; text-align: center;
+  background: rgba(16, 19, 22, .96); border: 1px solid var(--line); pointer-events: auto;
+}
+.panel h2 { margin: 0 0 8px; font-size: 21px; line-height: 1.2; }
+.panel p { margin: 0 0 12px; color: var(--muted); }
+.panel .row { margin-bottom: 12px; }
+.panel input { font-size: 13px; }
+.room-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+#settingsSummary { font-size: 12px; }
+#settingsForm { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); text-align: left; }
+#settingsForm h3 { margin: 0 0 12px; font-size: 16px; }
+#settingsForm fieldset { min-width: 0; margin: 0 0 16px; padding: 12px; border: 1px solid var(--line); border-radius: 4px; }
+#settingsForm legend { padding: 0 6px; color: var(--accent); font-size: 13px; font-weight: 700; }
+#settingsForm fieldset .settings-grid { margin-bottom: 0; }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.settings-grid label { margin: 0; }
+.settings-grid input { display: block; width: 100%; margin-top: 4px; }
+.settings-grid input:disabled { opacity: .65; }
+#settingsHint, #settingsStatus { margin: 8px 0; font-size: 12px; }
+@media (max-width: 380px) { .settings-grid { grid-template-columns: 1fr; } }
+#count { color: var(--accent); font-size: clamp(44px, 10vw, 96px); font-weight: 700; text-shadow: 0 0 18px #000; }
+#banner { padding: 8px 16px; color: var(--accent); background: rgba(7, 9, 10, .9); font-size: clamp(16px, 2.6vw, 26px); font-weight: 700; text-align: center; }
+#banner.speech { position: absolute; bottom: 14%; max-width: 94%; border: 1px solid var(--accent); border-radius: 8px; }
+#status { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 12px; right: 12px; z-index: 2;
+  width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; padding: 3px 8px; color: var(--muted); background: rgba(7, 9, 10, .78); border-radius: 3px; font-size: 13px; text-align: center; pointer-events: none; }
+#status:empty { display: none; }
+
+#pad { display: none; position: fixed; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 5;
+  grid-template: repeat(3, 50px) / repeat(3, 50px); gap: 3px; opacity: .88; touch-action: none; user-select: none; -webkit-user-select: none; }
+#pad button { min-height: 0; padding: 0; color: var(--text); background: rgba(40, 46, 52, .9); border: 1px solid #4a535b; font-size: 20px; }
+#pad button.down { color: #15130a; background: var(--accent); }
+#attackBtn { display: none; position: fixed; left: 14px; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 5; min-height: 64px; min-width: 88px; touch-action: manipulation; }
+#dashBtn { display: none; position: fixed; left: 14px; bottom: max(100px, calc(env(safe-area-inset-bottom) + 100px)); z-index: 5; min-height: 54px; min-width: 88px; background: #38bdf8; touch-action: manipulation; }
+@media (pointer: coarse) {
+  body:has(#play:not([hidden])) #pad { display: grid; }
+  body:has(#play:not([hidden])) #attackBtn { display: block; }
+  body:has(#play:not([hidden])) #dashBtn { display: block; }
+}
+</style>
+</head>
+<body>
+<main id="home">
+  <div class="home-card">
+    <div class="logo" aria-hidden="true">   (o o)            <b>._q0p_.</b>
+   ( ᴗ )            <b>'=(_)='</b>      <i>&lt;==8</i>
+  /ТИМУР\            <b>/ V \</b>   <i>&lt;==8</i></div>
+    <h1>Last Fly Standing</h1>
+    <p class="lead" id="lead">Dodge the arrows. Escape Тимур's tongue. Defeat the boss together.</p>
+    <form id="joinForm">
+      <label for="name">Your nickname</label>
+      <div class="row">
+        <input id="name" maxlength="12" autocomplete="nickname" required>
+        <button id="joinBtn" type="submit">Create room</button>
+      </div>
+      <p class="error" id="homeError" role="alert"></p>
+    </form>
+  </div>
+</main>
+
+<main id="play" hidden>
+  <header id="hud">
+    <div id="bossBar">
+      <div id="primaryBossBar">
+      <div class="boss-label"><strong id="bossName">ТИМУР</strong><span id="bossHp">300 / 300 HP</span></div>
+      <div id="bossHealth" role="progressbar" aria-label="Тимур HP" aria-valuemin="0" aria-valuemax="300" aria-valuenow="300"><div id="bossFill"></div></div>
+      </div>
+      <div id="timurBar" hidden>
+        <div class="boss-label"><strong>ТИМУР</strong><span id="timurHp"></span></div>
+        <div id="timurHealth" role="progressbar" aria-label="Тимур HP" aria-valuemin="0" aria-valuemax="300" aria-valuenow="300"><div id="timurFill"></div></div>
+      </div>
+    </div>
+    <div class="party"><span id="roundLabel"></span><div id="scores"></div></div>
+    <div id="playerTools">
+      <div id="staminaBar" hidden>
+        <div id="staminaLabel"><span>Стамина · Shift — дэш</span><span id="staminaValue"></span></div>
+        <div id="staminaHealth" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div id="staminaFill"></div></div>
+      </div>
+      <div id="musicControls" title="Громкость меняется только у вас. 0% — без звука.">
+        <label for="musicVolume">Музыка</label>
+        <input id="musicVolume" type="range" min="0" max="100" step="1" value="1" aria-label="Громкость музыки">
+        <output id="musicLevel" for="musicVolume">1%</output>
+        <button id="musicResume" type="button" class="ghost" hidden>Включить музыку</button>
+      </div>
+    </div>
+  </header>
+  <div id="stageWrap">
+    <div id="stage">
+      <canvas id="canvas" aria-label="Game arena"></canvas>
+      <div id="overlay">
+        <section class="panel" id="lobby" hidden>
+          <h2 id="lobbyTitle">Room ready</h2>
+          <p id="lobbyText"></p>
+          <div class="row">
+            <input id="shareLink" readonly aria-label="Room link">
+            <button class="ghost" id="copyBtn" type="button">Copy</button>
+          </div>
+          <p id="settingsSummary"></p>
+          <div class="room-actions">
+            <button class="ghost" id="settingsBtn" type="button" aria-expanded="false" aria-controls="settingsForm">Settings</button>
+            <button id="startBtn" type="button">Start match</button>
+          </div>
+          <form id="settingsForm" hidden>
+            <h3>Room settings</h3>
+            <fieldset>
+              <legend>Игроки</legend>
+              <div class="settings-grid">
+                <label for="settingPlayerHp">Player HP<input id="settingPlayerHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingCooldown">Shot cooldown (s)<input id="settingCooldown" type="number" min="0.1" max="10" step="0.1" required></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Стамина и дэш</legend>
+              <div class="settings-grid">
+                <label for="settingStaminaMax">Запас стамины<input id="settingStaminaMax" type="number" min="1" max="10000" step="any" required></label>
+                <label for="settingStaminaRegen">Реген стамины / с<input id="settingStaminaRegen" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingDashCost">Стоимость дэша<input id="settingDashCost" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingDashDuration">Дэш и неуязвимость (с)<input id="settingDashDuration" type="number" min="0.05" max="5" step="any" required></label>
+                <label for="settingDashDistance">Длина дэша<input id="settingDashDistance" type="number" min="1" max="200" step="any" required></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Тимур</legend>
+              <div class="settings-grid">
+                <label for="settingHp">Тимур HP<input id="settingHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingTongueSpeed">Скорость слежения языка<input id="settingTongueSpeed" type="number" min="0" max="200" step="any" required></label>
+                <label for="settingTongueCooldownMin">Кулдаун языка: минимум (с)<input id="settingTongueCooldownMin" type="number" min="0" max="60" step="any" required></label>
+                <label for="settingTongueCooldownMax">Кулдаун языка: максимум (с)<input id="settingTongueCooldownMax" type="number" min="0" max="60" step="any" required></label>
+                <label for="settingTurnstileTongueCooldown">Кулдаун языка при турникетах (с)<input id="settingTurnstileTongueCooldown" type="number" min="0" max="60" step="any" required></label>
+              </div>
+              <p style="margin: 10px 0 0; font-size: 12px">Обычный кулдаун и финал: случайная пауза от минимума до максимума, по умолчанию 4–7 с. В фазе турникетов — 0,5 с.</p>
+            </fieldset>
+            <fieldset>
+              <legend>Bruno</legend>
+              <div class="settings-grid">
+                <label for="settingBrunoHp">Bruno HP<input id="settingBrunoHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingLaserCooldown">Кулдаун лазеров Bruno (с)<input id="settingLaserCooldown" type="number" min="0" max="60" step="any" required></label>
+                <label for="settingLaserDuration">Длительность лазеров Bruno (с)<input id="settingLaserDuration" type="number" min="0.5" max="30" step="any" required></label>
+                <label for="settingLaserSpeed">Скорость слежения лазеров<input id="settingLaserSpeed" type="number" min="0" max="200" step="any" required></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Урон по игрокам</legend>
+              <div class="settings-grid">
+                <label for="settingArrowDamage">Arrow damage<input id="settingArrowDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingTongueDamage">Tongue damage<input id="settingTongueDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingMouthDamage">Mouth damage<input id="settingMouthDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingLaserDamage">Урон лазеров Bruno<input id="settingLaserDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingTurnstileDamage">Урон турникетов<input id="settingTurnstileDamage" type="number" min="0" max="10000" step="1" required></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Стрелы</legend>
+              <div class="settings-grid">
+                <label for="settingSpeed">Max arrow speed (×)<input id="settingSpeed" type="number" min="1" max="10" step="0.1" required></label>
+                <label for="settingSpawn">Max arrow spawn rate (×)<input id="settingSpawn" type="number" min="1" max="10" step="0.1" required></label>
+                <label for="settingRamp">Time to maximum (s)<input id="settingRamp" type="number" min="1" max="3600" step="1" required></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Турникеты</legend>
+              <div class="settings-grid">
+                <label for="settingTurnstileSpeed">Скорость (× старт стрел)<input id="settingTurnstileSpeed" type="number" min="0.1" max="10" step="any" required></label>
+                <label for="settingTurnstileInterval">Частота появления (× старт стрел)<input id="settingTurnstileInterval" type="number" min="0.1" max="10" step="any" required></label>
+              </div>
+              <p style="margin: 10px 0 0; font-size: 12px">База: скорость 20, интервал 0,42 с. Частота ×4 — вчетверо чаще, каждые 0,105 с. Разгон стрел на турникеты не влияет.</p>
+            </fieldset>
+            <p id="settingsHint"></p>
+            <div class="room-actions">
+              <button id="saveSettingsBtn" type="submit">Save settings</button>
+              <button class="ghost" id="cancelSettingsBtn" type="button">Close</button>
+            </div>
+          </form>
+          <p id="settingsStatus" role="status" aria-label="Room settings status"></p>
+        </section>
+        <div id="count" hidden></div>
+        <div id="banner" role="status" hidden></div>
+      </div>
+    </div>
+  </div>
+  <div id="status" role="status"></div>
+</main>
+<div id="pad" aria-label="Movement controls">
+  <span></span><button data-d="up" aria-label="Up">↑</button><span></span>
+  <button data-d="left" aria-label="Left">←</button><span></span><button data-d="right" aria-label="Right">→</button>
+  <span></span><button data-d="down" aria-label="Down">↓</button><span></span>
+</div>
+<button id="attackBtn" type="button" aria-label="Shoot at Тимур" disabled>● Fire</button>
+<button id="dashBtn" type="button" aria-label="Dash" disabled>↟ Dash</button>
+<audio id="battleMusic" preload="metadata" hidden></audio>
+
+<script>
+"use strict";
+const W = 200, H = 60, FLY_W = 7, FLY_H = 4, SPEED_X = 38, SPEED_Y = 19;
+const MAN_W = 21, MAN_H = 17;
+const MAN_X = Math.floor((W - MAN_W) / 2), MAN_Y = Math.floor((H - MAN_H) / 2);
+const COLORS = ["#4ade80", "#38bdf8", "#f472b6", "#c084fc", "#fb923c", "#f5f5f4"];
+const playerColor = index => COLORS[index] || `hsl(${(index * 137.508) % 360} 75% 70%)`;
+// Same order as DIRECTIONS in game.py; each drawing runs from tip to tail.
+const ARROWS = [
+  [-1, 0, "<==8"], [1, 0, ">==8"], [0, -1, "^||8"], [0, 1, "v||8"],
+  [-1, -1, "^\\\\8"], [1, -1, "^//8"], [-1, 1, "v//8"], [1, 1, "v\\\\8"],
+];
+const FLY = ["._q0p_.", "'=(_)='", " / V \\ ", "(_/^\\_)"];
+const BRUNO = [
+  "       ______________       ",
+  "     /                \\     ",
+  "   /      O      O      \\   ",
+  " /           ^            \\ ",
+  "<          \\____/          >",
+  " \\         Bruno          / ",
+  "   \\                    /   ",
+  "     \\                /     ",
+  "       --------------       ",
+];
+const MAN = [
+  "    .___________.",
+  "   /   _______   \\",
+  "  /   /       \\   \\",
+  " |   |  o   o  |   |",
+  "[|   |   ___   |   |]",
+  "[|   |  \\___/  |   |]",
+  " |    \\_______/    |",
+  "  \\_____|||||_____/",
+  "       /|||||\\",
+  "     _/_______\\_",
+  "    /           \\",
+  "   /    ТИМУР    \\",
+  "  /_______________\\",
+];
+const LEGS_IDLE = [
+  "      |  | |  |",
+  "      |  | |  |",
+  "     _|__| |__|_",
+  "    (____) (____)",
+];
+const LEGS_WALK = [
+  ["      / /   | |", "     / /    | |", "   _/_/     |_|_", "  (___)     (___)"],
+  ["      | |   \\ \\", "      | |    \\ \\", "     _|_|     \\_\\_", "    (___)     (___)"],
+];
+const FACES = {
+  smile: {},
+  open: { 5: "[|   |  (   )  |   |]", 6: " |    \\_(___)_/    |" },
+  sad: { 5: "[|   |  /   \\  |   |]" },
+  warn: { 3: " |   |  O   O  |   |", 5: "[|   |  (   )  |   |]", 6: " |    \\_(___)_/    |" },
+  tongue: { 3: " |   |  >   <  |   |", 5: "[|   |  (   )  |   |]", 6: " |    \\_(___)_/    |" },
+};
+
+const $ = id => document.getElementById(id);
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+const store = {
+  get(area, key) { try { return window[area].getItem(key); } catch { return null; } },
+  set(area, key, value) { try { window[area].setItem(key, value); } catch {} },
+  remove(area, key) { try { window[area].removeItem(key); } catch {} },
+};
+
+let roomCode = (location.pathname.match(/^\/r\/([A-Za-z0-9]{6})$/) || [])[1]?.toUpperCase() || null;
+let socket = null, myId = null, state = null, fatal = false, retry = 0;
+let predicted = null, lastFrame = performance.now(), stateReceivedAt = 0, cw = 8, ch = 16;
+const held = new Set();
+let sentDx = 0, sentDy = 0;
+let nextAttackAt = 0;
+let settingsPending = false;
+const SETTING_FIELDS = {
+  turnstile_speed_multiplier: "settingTurnstileSpeed", turnstile_interval_multiplier: "settingTurnstileInterval",
+  turnstile_damage: "settingTurnstileDamage",
+  bruno_laser_cooldown: "settingLaserCooldown", bruno_laser_duration: "settingLaserDuration", laser_damage: "settingLaserDamage",
+  bruno_laser_speed: "settingLaserSpeed", tongue_chase_speed: "settingTongueSpeed",
+  tongue_cooldown_min: "settingTongueCooldownMin", tongue_cooldown_max: "settingTongueCooldownMax",
+  turnstile_tongue_cooldown: "settingTurnstileTongueCooldown",
+  player_hp: "settingPlayerHp",
+  stamina_max: "settingStaminaMax", stamina_regen: "settingStaminaRegen",
+  dash_cost: "settingDashCost", dash_duration: "settingDashDuration", dash_distance: "settingDashDistance",
+  attack_cooldown: "settingCooldown", boss_hp: "settingHp", bruno_hp: "settingBrunoHp",
+  arrow_damage: "settingArrowDamage", tongue_damage: "settingTongueDamage", mouth_damage: "settingMouthDamage",
+  arrow_speed_multiplier: "settingSpeed", arrow_spawn_multiplier: "settingSpawn",
+  arrow_ramp_seconds: "settingRamp",
+};
+
+// Room music controller. Volume is a browser preference, never a room setting.
+function createBattleMusic(audio, slider, output, resumeButton, loadTracks = async seed => {
+  const query = new URLSearchParams({room: roomCode || "", seed: seed || ""});
+  const response = await fetch(`/api/music?${query}`, {cache: "no-store"});
+  if (!response.ok) throw new Error("Music catalog unavailable");
+  return (await response.json()).tracks;
+}) {
+  const preferenceKey = "lfs-music-volume";
+  const saved = store.get("localStorage", preferenceKey);
+  const parsed = saved === null || saved.trim() === "" ? NaN : Number(saved);
+  let volume = Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? Math.round(parsed) : 1;
+  let wanted = false, roundKey = null, blocked = false, pending = null;
+  let position = 0, receivedAt = 0, minimumPosition = 0, generation = 0, sourceVersion = 0;
+  let tracks = [], failed = new Set(), order = [], cycle = -1, active = null, selection = "";
+  audio.loop = false;
+
+  function updateVolume() {
+    audio.volume = volume / 100;
+    audio.muted = volume === 0;
+    slider.value = volume;
+    output.textContent = `${volume}%`;
+    slider.setAttribute("aria-valuetext", volume ? `${volume}%` : "Без звука");
+    resumeButton.hidden = !wanted || !active || !blocked || volume === 0;
+  }
+  updateVolume();
+
+  function shuffled(items, number) {
+    let seed = 2166136261;
+    for (const char of `${roundKey}:${number}`) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619);
+    const result = [...items];
+    for (let i = result.length - 1; i > 0; i--) {
+      seed = Math.imul(seed, 1664525) + 1013904223 | 0;
+      const j = Math.floor((seed >>> 0) / 4294967296 * (i + 1));
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+    return result;
+  }
+
+  function align(force = false) {
+    if (!wanted) return;
+    const available = tracks.filter(track => !failed.has(track.url));
+    const duration = available.reduce((sum, track) => sum + track.duration, 0);
+    if (!duration) {
+      active = null;
+      if (!audio.paused) audio.pause();
+      updateVolume();
+      return;
+    }
+    const elapsed = Math.max(minimumPosition, position + Math.max(0, performance.now() - receivedAt) / 1000);
+    const nextCycle = Math.floor(elapsed / duration);
+    if (nextCycle !== cycle || order.length !== available.length) {
+      cycle = nextCycle;
+      order = shuffled(available, cycle);
+    }
+    let offset = elapsed - cycle * duration, index = 0, start = cycle * duration;
+    while (index < order.length - 1 && offset >= order[index].duration) {
+      offset -= order[index].duration;
+      start += order[index++].duration;
+    }
+    const next = order[index], key = `${cycle}:${next.url}`;
+    if (key !== selection) {
+      selection = key;
+      active = {...next, start};
+      sourceVersion++;
+      pending = null;
+      audio.src = next.url;
+      audio.load();
+      force = true;
+    }
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      const target = Math.min(offset, Math.max(0, audio.duration - .001));
+      if (force || Math.abs(audio.currentTime - target) > 1) audio.currentTime = target;
+    }
+  }
+
+  async function play(fromGesture = false) {
+    if (!wanted || !active || pending !== null || !audio.paused || (blocked && !fromGesture)) return;
+    const version = sourceVersion;
+    pending = version;
+    try {
+      await audio.play();
+      if (version === sourceVersion) blocked = false;
+      if (!wanted || !active) {
+        audio.pause();
+        audio.currentTime = 0;
+      }
+    } catch (error) {
+      if (wanted && version === sourceVersion && error.name === "NotAllowedError") blocked = true;
+    } finally {
+      if (pending === version) pending = null;
+      updateVolume();
+    }
+  }
+
+  function stop() {
+    wanted = false;
+    generation++;
+    sourceVersion++;
+    pending = null;
+    roundKey = null;
+    blocked = false;
+    tracks = [];
+    failed = new Set();
+    order = [];
+    cycle = -1;
+    active = null;
+    selection = "";
+    minimumPosition = 0;
+    if (!audio.paused) audio.pause();
+    if (audio.currentTime !== 0) audio.currentTime = 0;
+    resumeButton.hidden = true;
+  }
+
+  function sync(music, key) {
+    if (!music?.playing) { stop(); return; }
+    const nextKey = `${key}:${music.seed || ""}`;
+    const fresh = !wanted || nextKey !== roundKey;
+    if (fresh) stop();
+    wanted = true;
+    roundKey = nextKey;
+    position = music.position;
+    receivedAt = performance.now();
+    if (fresh) {
+      const request = generation;
+      void loadTracks(music.seed).then(catalog => {
+        if (!wanted || request !== generation) return;
+        tracks = Array.isArray(catalog) ? catalog.filter(track =>
+          typeof track.url === "string" && track.url.startsWith("/audio/") &&
+          Number.isFinite(track.duration) && track.duration > 0 &&
+          (!track.type || !audio.canPlayType || audio.canPlayType(track.type))) : [];
+        align(true);
+        void play();
+      }).catch(() => {}); // An empty/unavailable library must never interrupt the game.
+    }
+    align(fresh);
+    void play();
+  }
+
+  function retry() {
+    if (wanted) void play(true);
+  }
+  slider.addEventListener("input", () => {
+    volume = Math.max(0, Math.min(100, Number(slider.value)));
+    store.set("localStorage", preferenceKey, String(volume));
+    updateVolume();
+    retry();
+  });
+  resumeButton.addEventListener("click", retry);
+  audio.addEventListener("loadedmetadata", () => { align(true); void play(); });
+  audio.addEventListener("ended", () => {
+    if (!wanted || !active) return;
+    minimumPosition = active.start + active.duration;
+    align(true);
+    void play();
+  });
+  audio.addEventListener("error", () => {
+    if (!wanted || !active) return;
+    failed.add(active.url);
+    cycle = -1;
+    selection = "";
+    align(true);
+    void play();
+  });
+  return {sync, stop, retry};
+}
+// End room music controller.
+const roomMusic = createBattleMusic($("battleMusic"), $("musicVolume"), $("musicLevel"), $("musicResume"));
+addEventListener("pointerdown", () => roomMusic.retry(), {capture: true});
+addEventListener("keydown", event => { if (!event.repeat) roomMusic.retry(); }, {capture: true});
+addEventListener("pagehide", () => roomMusic.stop());
+
+function tokenKey() { return `lfs-token-${roomCode}`; }
+function showHome(error = "") {
+  roomMusic.stop();
+  $("home").hidden = false; $("play").hidden = true; $("homeError").textContent = error;
+  $("joinBtn").disabled = false;
+  $("joinBtn").textContent = roomCode ? "Join room" : "Create room";
+}
+function showPlay() { $("home").hidden = true; $("play").hidden = false; resize(); }
+
+$("name").value = store.get("localStorage", "lfs-name") || "";
+$("joinForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const name = $("name").value.trim();
+  if (!name) return;
+  store.set("localStorage", "lfs-name", name);
+  $("joinBtn").disabled = true; $("homeError").textContent = "";
+  try {
+    if (!roomCode) {
+      const response = await fetch("/api/rooms", { method: "POST" });
+      if (!response.ok) throw new Error();
+      roomCode = (await response.json()).code;
+      history.replaceState(null, "", `/r/${roomCode}`);
+    }
+    connect(name);
+  } catch {
+    showHome("Could not create a room. Try again.");
+  }
+});
+
+function connect(name) {
+  fatal = false;
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(`${proto}//${location.host}/ws/${roomCode}`);
+  socket = ws;
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ t: "join", name, token: store.get("sessionStorage", tokenKey()) || undefined }));
+  };
+  ws.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (message.t === "welcome") {
+      myId = message.id; retry = 0;
+      store.set("sessionStorage", tokenKey(), message.token);
+      $("shareLink").value = `${location.origin}/r/${message.code}`;
+      $("status").textContent = "";
+      showPlay();
+    } else if (message.t === "state") {
+      if (message.phase !== state?.phase) {
+        predicted = null;
+        if (message.phase === "cutscene") {
+          held.clear(); sentDx = sentDy = 0;
+          document.querySelectorAll("#pad button").forEach(button => button.classList.remove("down"));
+        }
+        if (message.phase === "playing") {
+          nextAttackAt = 0;
+          sentDx = sentDy = 0;
+        }
+      }
+      state = message; stateReceivedAt = performance.now(); updateUi();
+      roomMusic.sync(state.music, `${roomCode}:${state.round}`);
+      if (state.phase === "playing") syncInput();
+    } else if (message.t === "settings_result") {
+      settingsResult(message);
+    } else if (message.t === "error") {
+      roomMusic.stop();
+      fatal = true;
+      if (message.reason === "not_found") {
+        store.remove("sessionStorage", tokenKey());
+        roomCode = null; history.replaceState(null, "", "/");
+        showHome("That room no longer exists. Create a new one.");
+      } else {
+        showHome("Please enter a valid nickname.");
+      }
+    }
+  };
+  ws.onclose = event => {
+    if (socket !== ws || fatal) return;
+    roomMusic.stop();
+    if (settingsPending) {
+      settingsPending = false;
+      $("settingsStatus").textContent = "Connection lost. Check the settings after reconnecting.";
+      if (state) updateUi();
+    }
+    if (event.code === 4000) {
+      fatal = true; $("status").textContent = "This game was opened in another tab."; return;
+    }
+    if ($("play").hidden) { showHome("Could not connect. Try again."); return; }
+    $("status").textContent = "Connection lost. Reconnecting…";
+    retry = Math.min(retry + 1, 5);
+    setTimeout(() => connect(name), 400 * retry);
+  };
+}
+
+function send(message) {
+  if (socket?.readyState !== WebSocket.OPEN) return false;
+  socket.send(JSON.stringify(message));
+  return true;
+}
+function attack() {
+  const me = state?.players.find(p => p.id === myId);
+  const now = performance.now();
+  if (state?.phase !== "playing" || !me?.alive || now < nextAttackAt) return;
+  if (send({ t: "attack" })) nextAttackAt = now + state.settings.attack_cooldown * 1000;
+}
+function dash() {
+  const me = state?.players.find(p => p.id === myId);
+  if (state?.phase !== "playing" || !me?.alive || me.dashing || me.stamina < state.settings.dash_cost) return;
+  syncInput();
+  send({t: "dash"});
+}
+function syncInput() {
+  if (state?.phase === "cutscene") return;
+  const dx = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
+  const dy = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
+  if (dx !== sentDx || dy !== sentDy) {
+    sentDx = dx; sentDy = dy; send({ t: "input", dx, dy });
+  }
+}
+const KEYS = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" };
+addEventListener("keydown", event => {
+  if (["INPUT", "TEXTAREA"].includes(event.target.tagName) || $("play").hidden) return;
+  if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
+    event.preventDefault();
+    if (!event.repeat) dash();
+    return;
+  }
+  if (event.code === "Space") {
+    event.preventDefault();
+    if (!event.repeat) attack();
+    return;
+  }
+  const dir = KEYS[event.code];
+  if (!dir) return;
+  event.preventDefault(); held.add(dir); syncInput();
+});
+addEventListener("keyup", event => {
+  const dir = KEYS[event.code];
+  if (dir) { held.delete(dir); syncInput(); }
+});
+addEventListener("blur", () => { held.clear(); syncInput(); });
+document.querySelectorAll("#pad button").forEach(button => {
+  const dir = button.dataset.d;
+  const down = event => { event.preventDefault(); button.setPointerCapture?.(event.pointerId); held.add(dir); button.classList.add("down"); syncInput(); };
+  const up = () => { held.delete(dir); button.classList.remove("down"); syncInput(); };
+  button.addEventListener("pointerdown", down);
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(type => button.addEventListener(type, up));
+});
+
+$("startBtn").addEventListener("click", () => send({ t: "start" }));
+$("attackBtn").addEventListener("click", attack);
+$("dashBtn").addEventListener("click", dash);
+function closeSettings() {
+  $("settingsForm").hidden = true;
+  $("settingsBtn").setAttribute("aria-expanded", "false");
+}
+function settingsResult(message) {
+  settingsPending = false;
+  if (message.ok) {
+    closeSettings();
+    $("settingsStatus").textContent = "Settings saved for this room.";
+  } else {
+    const errors = {
+      host_only: "Only the host can change room settings.",
+      in_progress: "Settings can only be changed before a fight.",
+      invalid: "Check the values and allowed ranges.",
+    };
+    $("settingsStatus").textContent = errors[message.reason] || "Could not save settings.";
+  }
+  if (state) updateUi();
+}
+$("settingsBtn").addEventListener("click", () => {
+  if (!state || settingsPending) return;
+  if (!$("settingsForm").hidden) closeSettings();
+  else {
+    for (const [key, id] of Object.entries(SETTING_FIELDS)) $(id).value = state.settings[key];
+    $("settingsForm").hidden = false;
+    $("settingsBtn").setAttribute("aria-expanded", "true");
+    $("settingsStatus").textContent = "";
+  }
+  updateUi();
+});
+$("cancelSettingsBtn").addEventListener("click", () => { closeSettings(); updateUi(); });
+for (const id of ["settingTongueCooldownMin", "settingTongueCooldownMax"]) {
+  $(id).addEventListener("input", () => $("settingTongueCooldownMax").setCustomValidity(""));
+}
+$("settingsForm").addEventListener("submit", event => {
+  event.preventDefault();
+  $("settingTongueCooldownMax").setCustomValidity(
+    $("settingTongueCooldownMin").valueAsNumber > $("settingTongueCooldownMax").valueAsNumber
+      ? "Максимальный кулдаун должен быть не меньше минимального." : "");
+  if (settingsPending || state?.host !== myId || !["lobby", "round_over", "match_over"].includes(state.phase) || !$("settingsForm").reportValidity()) return;
+  const settings = Object.fromEntries(Object.entries(SETTING_FIELDS).map(([key, id]) => [key, $(id).valueAsNumber]));
+  if (send({t: "settings", settings})) {
+    settingsPending = true;
+    $("settingsStatus").textContent = "Saving…";
+    updateUi();
+  } else $("settingsStatus").textContent = "No connection. Reconnect and try again.";
+});
+$("copyBtn").addEventListener("click", async () => {
+  const input = $("shareLink");
+  try { await navigator.clipboard.writeText(input.value); }
+  catch { input.select(); document.execCommand?.("copy"); }
+  $("copyBtn").textContent = "Copied";
+  setTimeout(() => { $("copyBtn").textContent = "Copy"; }, 1400);
+});
+
+function healthText(player) {
+  return player.max_hp <= 10
+    ? "♥".repeat(player.hp) + "♡".repeat(player.max_hp - player.hp)
+    : `♥ ${player.hp}/${player.max_hp}`;
+}
+function updateUi() {
+  const me = state.players.find(p => p.id === myId);
+  $("staminaBar").hidden = !me;
+  if (me) {
+    $("staminaValue").textContent = `${Math.floor(me.stamina)} / ${me.max_stamina}`;
+    $("staminaFill").style.width = `${100 * me.stamina / me.max_stamina}%`;
+    $("staminaHealth").setAttribute("aria-valuenow", me.stamina);
+    $("staminaHealth").setAttribute("aria-valuemax", me.max_stamina);
+  }
+  const isHost = state.host === myId;
+  const connected = state.players.filter(p => p.connected).length;
+  $("roundLabel").textContent = state.round ? `Attempt ${state.round}` : "Lobby";
+  const target = state.bruno.active ? state.bruno : state.boss;
+  const targetName = state.bruno.active ? "Bruno" : "ТИМУР";
+  $("bossName").textContent = targetName + (state.bruno.laser.warning ? " · ПРИЦЕЛ" : state.bruno.laser.active ? " · ЛАЗЕРЫ" : "");
+  $("bossHp").textContent = `${target.hp} / ${target.max_hp} HP`;
+  $("bossFill").style.width = `${100 * target.hp / target.max_hp}%`;
+  $("bossHealth").setAttribute("aria-label", `${targetName} HP`);
+  $("bossHealth").setAttribute("aria-valuenow", target.hp);
+  $("bossHealth").setAttribute("aria-valuemax", target.max_hp);
+  $("timurBar").hidden = !(state.final_phase && state.bruno.active);
+  $("timurHp").textContent = `${state.boss.hp} / ${state.boss.max_hp} HP`;
+  $("timurFill").style.width = `${100 * state.boss.hp / state.boss.max_hp}%`;
+  $("timurHealth").setAttribute("aria-valuenow", state.boss.hp);
+  $("timurHealth").setAttribute("aria-valuemax", state.boss.max_hp);
+  $("attackBtn").setAttribute("aria-label", `Shoot at ${targetName}`);
+  document.querySelectorAll("#pad button").forEach(button => { button.disabled = state.phase !== "playing"; });
+
+  const scores = $("scores");
+  scores.replaceChildren(...state.players.map(p => {
+    const el = document.createElement("span");
+    const racing = ["countdown", "playing", "cutscene", "round_over"].includes(state.phase);
+    el.className = "score" + ((racing && !p.alive) || !p.connected ? " out" : "");
+    el.style.color = playerColor(p.color);
+    el.textContent = p.name + (p.id === myId ? " (you)" : "") + (p.id === state.host ? " ★" : "");
+    const hearts = document.createElement("span");
+    hearts.className = "hearts";
+    hearts.textContent = " " + healthText(p);
+    hearts.setAttribute("aria-label", `${p.name}: ${p.hp} / ${p.max_hp} HP`);
+    el.append(hearts);
+    return el;
+  }));
+
+  const showPanel = ["lobby", "round_over", "match_over"].includes(state.phase);
+  $("lobby").hidden = !showPanel;
+  if (!showPanel) { closeSettings(); $("settingsStatus").textContent = ""; }
+  const editable = isHost && showPanel && !settingsPending;
+  for (const id of Object.values(SETTING_FIELDS)) $(id).disabled = !editable;
+  $("saveSettingsBtn").hidden = !isHost;
+  $("saveSettingsBtn").disabled = !editable;
+  $("cancelSettingsBtn").disabled = settingsPending;
+  $("settingsBtn").disabled = settingsPending;
+  $("settingsHint").textContent = (isHost ? "Changes apply to this room only. " : "Only the host can change these settings. ") + "Стрелы и турникеты: частота ×2 — вдвое чаще.";
+  const config = state.settings;
+  $("settingsSummary").textContent = `Players ${config.player_hp} HP · Shot ${config.attack_cooldown}s · Стамина ${config.stamina_max}, +${config.stamina_regen}/с · Дэш: ${config.dash_cost}, ${config.dash_duration}с, ${config.dash_distance} ед. · Bosses: Тимур ${config.boss_hp}, Bruno ${config.bruno_hp} HP · Лазеры: ${config.bruno_laser_duration}с, КД ${config.bruno_laser_cooldown}с · Слежение: лазеры ${config.bruno_laser_speed}, язык ${config.tongue_chase_speed} · Damage: arrow ${config.arrow_damage}, tongue ${config.tongue_damage}, mouth ${config.mouth_damage}, laser ${config.laser_damage}, турникеты ${config.turnstile_damage} · Arrows: speed ×${config.arrow_speed_multiplier}, spawn ×${config.arrow_spawn_multiplier} · ${config.arrow_ramp_seconds}s ramp · Турникеты: скорость ×${config.turnstile_speed_multiplier}, частота ×${config.turnstile_interval_multiplier}`;
+  $("settingsSummary").textContent += ` · Кулдаун языка: ${config.tongue_cooldown_min}–${config.tongue_cooldown_max}с, при турникетах ${config.turnstile_tongue_cooldown}с`;
+  if (showPanel) {
+    const defeated = state.phase === "round_over";
+    const over = defeated || state.phase === "match_over";
+    $("lobbyTitle").textContent = over ? state.message : "Room ready";
+    const notice = !over && state.message ? `${state.message}. ` : "";
+    $("lobbyText").textContent = defeated
+      ? (isHost ? "Change room settings or start a new attempt." : "Waiting for the host to start the next attempt.")
+      : notice + (connected === 1
+      ? "Play solo or share this link with friends."
+      : `${connected} players here. ` + (isHost ? "Start when everyone is in." : "Waiting for the host to start."));
+    $("startBtn").hidden = !isHost;
+    $("startBtn").disabled = connected < 1 || settingsPending || (isHost && !$("settingsForm").hidden);
+    $("startBtn").textContent = defeated ? "Старт" : over ? "Rematch" : "Start match";
+  }
+  $("count").hidden = state.phase !== "countdown";
+  if (state.phase === "countdown") $("count").textContent = Math.max(1, Math.ceil(state.timer));
+  const banner = state.phase === "cutscene" ? state.message : "";
+  $("banner").classList.toggle("speech", state.phase === "cutscene");
+  $("banner").hidden = !banner; $("banner").textContent = banner;
+
+  if ($("status").textContent.startsWith("Connection")) return;
+  if (state.phase === "playing" && me && !me.alive) $("status").textContent = "You're out. Spectating until the next attempt.";
+  else if (state.feed) $("status").textContent = state.feed;
+  else if (state.phase === "playing") $("status").textContent = state.bruno.active
+    ? `Bruno: ${state.bruno.laser.warning ? `прицел на ${state.bruno.laser.name}` : state.bruno.laser.active ? `лазеры преследуют ${state.bruno.laser.name}` : state.bruno.laser.cooldown > 0 ? `лазеры через ${Math.ceil(state.bruno.laser.cooldown)}с` : "лазеры готовы"} · Тимур: ${state.boss.hp} HP · WASD · Space: shoot · Shift: dash`
+    : (state.turnstiles_active ? "Турникеты · " : "") + "Arrows / WASD to move · Space to shoot · Shift to dash";
+  else if (state.phase === "cutscene") $("status").textContent = state.boss.absorbing
+    ? "Тимур поглощает турникеты и восстанавливает HP · Игроки замерли · Урон отключён"
+    : "Тимур говорит… Бой на паузе";
+  else $("status").textContent = "";
+}
+
+function resize() {
+  const wrap = $("stageWrap").getBoundingClientRect();
+  if (!wrap.width || !wrap.height) return;
+  cw = wrap.width / W;
+  ch = wrap.height / H;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(W * cw * dpr); canvas.height = Math.round(H * ch * dpr);
+  canvas.style.width = `${W * cw}px`; canvas.style.height = `${H * ch}px`;
+  ctx.setTransform(canvas.width / (W * cw), 0, 0, canvas.height / (H * ch), 0, 0);
+}
+addEventListener("resize", resize);
+
+function put(text, col, row, color) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== " ") ctx.fillText(text[i], (col + i + .5) * cw, (row + .5) * ch);
+  }
+}
+function turnstileCells(x, y, angle = 0) {
+  // Match Turnstile.cells(): rotate in screen units, then rasterize the frame.
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const points = [[0, 0], [12, 0], [0, 2], [12, 2]].map(([col, row]) => {
+    const rx = col - 6, ry = (row - 1) * 2;
+    return [6 + rx * c - ry * s, 1 + (rx * s + ry * c) / 2];
+  });
+  const cells = new Map();
+  for (const [start, end] of [[0, 1], [0, 2], [1, 3]]) {
+    const [ax, ay] = points[start], [bx, by] = points[end];
+    const direction = Math.atan2((by - ay) * 2, bx - ax);
+    const glyph = ["-", "\\", "|", "/"][((Math.floor(direction / (Math.PI / 4) + .5) % 4) + 4) % 4];
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2));
+    for (let i = 0; i <= steps; i++) {
+      const col = Math.floor(x) + Math.floor(ax + (bx - ax) * i / steps + .5);
+      const row = Math.floor(y) + Math.floor(ay + (by - ay) * i / steps + .5);
+      cells.set(`${col},${row}`, [col, row, glyph]);
+    }
+  }
+  return [...cells.values()];
+}
+function drawWritingProps(x, y) {
+  const paperX = Math.max(0, x - 10), penX = Math.min(W - 7, x + MAN_W);
+  put("--o", x, y + 9, "#e7e2d8");
+  [".--------.", "|ГРАМОТА |", "| ~~~~~~ |", "| ~~~~~~ |", "|   (*)  |", "'--------'"].forEach((line, i) => put(line, paperX, y + 7 + i, "#fde68a"));
+  put("o--", x + MAN_W - 3, y + 9, "#e7e2d8");
+  put("РУЧКА", penX, y + 6, "#7dd3fc");
+  for (let i = 0; i < 4; i++) put("/", penX + 4 - i, y + 7 + i, "#38bdf8");
+  put("v", penX, y + 11, "#e7e2d8");
+}
+function drawBruno(bruno) {
+  if (!bruno.active) return;
+  const color = bruno.hit ? "#f87171" : "#c084fc";
+  BRUNO.forEach((line, i) => put(line, bruno.x, bruno.y + i, color));
+  if (bruno.laser.active) bruno.laser.eyes.forEach(([x, y]) => put("O", x - .5, y - .5, "#fb7185"));
+}
+function drawBrunoLasers(bruno) {
+  if (!bruno.active || !bruno.laser.active) return;
+  ctx.save();
+  ctx.beginPath();
+  bruno.laser.eyes.forEach(([x, y], i) => {
+    const [tx, ty] = bruno.laser.ends[i];
+    ctx.moveTo(x * cw, y * ch);
+    ctx.lineTo(tx * cw, ty * ch);
+  });
+  ctx.strokeStyle = "#f43f5e";
+  ctx.lineWidth = Math.max(2, cw * .8);
+  ctx.shadowColor = "#ef4444"; ctx.shadowBlur = 8;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#fda4af";
+  ctx.lineWidth = Math.max(1, cw * .22);
+  ctx.stroke();
+  ctx.restore();
+}
+function drawAttackWarning(t, time) {
+  const [x, y] = t.spot;
+  // Blinks while tracking; turns solid red when the aim locks: move now!
+  const color = t.locked || Math.floor(time / 70) % 2 ? "#ef4444" : "#fde047";
+  put(t.locked ? "[#]" : "[X]", x - 1, y, color);
+  const label = `!! ${t.name} !!`;
+  put(label, Math.max(0, Math.min(W - label.length, x - Math.floor(label.length / 2))), y >= 6 ? y - 6 : y + 6, color);
+}
+function drawTongue(t, time) {
+  if (t.state === "warn") drawAttackWarning(t, time);
+  else if (["extend", "hold", "retract"].includes(t.state)) {
+    const [tx, ty] = t.tip;
+    const [mouthX, mouthY] = state.boss.mouth;
+    const steps = Math.max(Math.abs(tx - mouthX), Math.abs(ty - mouthY), 1);
+    for (let i = 1; i <= steps; i++) {
+      const col = Math.round(mouthX + (tx - mouthX) * i / steps);
+      const row = Math.round(mouthY + (ty - mouthY) * i / steps);
+      put(i === steps ? "@" : "~", col, row, "#f87171");
+    }
+    if (t.state !== "retract" && (tx !== mouthX || ty !== mouthY)) {   // matches TONGUE_SPLASH in game.py
+      put("@@@", tx - 1, ty - 1, "#ef4444");
+      put("@@@@@", tx - 2, ty, "#ef4444");
+      put("@@@", tx - 1, ty + 1, "#ef4444");
+    }
+  }
+}
+// Keep prediction aligned with move_fly(); only arena edges block movement.
+function moveFly(pos, dx, dy, dt) {
+  return {
+    x: Math.max(0, Math.min(W - FLY_W, pos.x + dx * SPEED_X * dt)),
+    y: Math.max(0, Math.min(H - FLY_H, pos.y + dy * SPEED_Y * dt)),
+  };
+}
+function predictMovement(pos, player, dx, dy, dt, sinceState) {
+  const dashTime = Math.min(dt, Math.max(0, player.dash_remaining - sinceState));
+  const dashed = {
+    x: Math.max(0, Math.min(W - FLY_W, pos.x + player.dash_vx * dashTime)),
+    y: Math.max(0, Math.min(H - FLY_H, pos.y + player.dash_vy * dashTime)),
+  };
+  return moveFly(dashed, dx, dy, dt - dashTime);
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (now - lastFrame) / 1000); lastFrame = now;
+  if (!state || $("play").hidden) return;
+  $("attackBtn").disabled = state.phase !== "playing" ||
+    !state.players.find(p => p.id === myId)?.alive || now < nextAttackAt;
+  const me = state.players.find(p => p.id === myId);
+  $("dashBtn").disabled = state.phase !== "playing" || !me?.alive ||
+    me.dashing || me.stamina < state.settings.dash_cost;
+  ctx.clearRect(0, 0, W * cw, H * ch);
+  ctx.font = `${Math.min(cw / .6, ch)}px ${getComputedStyle(document.body).getPropertyValue("--mono")}`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+
+  const face = FACES[state.face] || {};
+  const bossColor = state.boss.absorbing ? (Math.floor(now / 120) % 2 ? "#fb923c" : "#f87171")
+    : state.boss.hp === 0 ? "#64748b" : state.boss.hit ? "#f87171" : "#e7e2d8";
+  const bossX = state.boss.x, bossY = state.boss.y;
+  MAN.forEach((line, i) => put(face[i] || line, bossX, bossY + i, bossColor));
+  const legs = state.boss.moving ? LEGS_WALK[state.boss.step] : LEGS_IDLE;
+  legs.forEach((line, i) => put(line, bossX, bossY + MAN.length + i, bossColor));
+  if (state.boss.writing) drawWritingProps(bossX, bossY);
+  drawBrunoLasers(state.bruno);
+  drawBruno(state.bruno);
+  state.balls.forEach(([x, y, color]) => put("●", x, y, playerColor(color)));
+  state.arrows.forEach(([x, y, d]) => {
+    const [dx, dy, art] = ARROWS[d];
+    for (let i = 0; i < art.length; i++) put(art[i], x - i * dx, y - i * dy, "#fde047");
+  });
+  state.turnstiles.forEach(([x, y, angle]) => {
+    turnstileCells(x, y, angle).forEach(([col, row, glyph]) => put(glyph, col, row, "#fb923c"));
+  });
+
+  if (me?.alive && state.phase === "playing") {
+    if (!predicted) predicted = { x: me.x, y: me.y };
+    predicted = predictMovement(predicted, me, sentDx, sentDy, dt, Math.max(0, (now - stateReceivedAt) / 1000 - dt));
+    const pull = Math.min(1, dt * 10);
+    predicted.x += (me.x - predicted.x) * pull; predicted.y += (me.y - predicted.y) * pull;
+  } else predicted = null;
+
+  state.players.filter(p => p.alive).forEach(p => {
+    const pos = p.id === myId && predicted ? predicted : p;
+    const col = Math.floor(pos.x), row = Math.floor(pos.y), color = p.dashing ? "#7dd3fc" : p.hit ? "#f87171" : playerColor(p.color);
+    FLY.forEach((line, i) => put(line, col, row + i, color));
+    if (p.dashing) {
+      put("[", Math.max(0, col - 1), row + 1, "#38bdf8");
+      put("]", Math.min(W - 1, col + FLY_W), row + 1, "#38bdf8");
+    }
+    const tag = p.id === myId ? `▼ ${p.name}` : p.name;
+    const tagCol = Math.max(0, Math.min(W - tag.length, col + 3 - Math.floor(tag.length / 2)));
+    const tagRow = row > 1 ? row - 2 : row + FLY_H;
+    put(tag, tagCol, tagRow, color);
+    const hearts = healthText(p);
+    const heartsCol = Math.max(0, Math.min(W - hearts.length, col + 3 - Math.floor(hearts.length / 2)));
+    put(hearts, heartsCol, tagRow + 1, "#f87171");
+  });
+  drawTongue(state.tongue, now);
+  if (state.bruno.active && state.bruno.laser.warning) {
+    drawAttackWarning({spot: state.bruno.laser.target, name: `BRUNO: ${state.bruno.laser.name}`, locked: state.bruno.laser.locked}, now);
+  }
+}
+requestAnimationFrame(frame);
+
+(async () => {
+  if (!roomCode) { showHome(); return; }
+  try {
+    const response = await fetch(`/api/rooms/${roomCode}`);
+    if (!response.ok) throw new Error();
+    $("lead").textContent = `You've been invited to room ${roomCode}.`;
+    showHome();
+    const savedName = store.get("localStorage", "lfs-name");
+    if (store.get("sessionStorage", tokenKey()) && savedName) connect(savedName);
+  } catch {
+    roomCode = null; history.replaceState(null, "", "/");
+    showHome("That room doesn't exist or has expired.");
+  }
+})();
+</script>
+</body>
+</html>

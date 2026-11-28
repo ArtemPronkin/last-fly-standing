@@ -1,0 +1,13 @@
+*
+!app.py
+!game.py
+!music.py
+!requirements.txt
+!static/
+!static/**
+static/*.mp3
+static/*.ogg
+static/*.opus
+static/*.wav
+static/*.m4a
+static/*.flac

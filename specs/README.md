@@ -1,0 +1,18 @@
+# Спецификации проекта
+
+Документы описывают реализацию на 28 ноября 2026 года, включая финал с двумя
+боссами. Это исходный контекст для дальнейших изменений; обновляй затронутые
+разделы при изменении кода. Нереализованные идеи нужно явно помечать отдельно.
+
+| Задача | Что прочитать | Основной код |
+|---|---|---|
+| Новая атака, фаза, движение или урон | [gameplay.md](gameplay.md) | `multiplayer/game.py` |
+| Баланс или настройка комнаты | [settings.md](settings.md) | `RoomSettings`, `SETTING_FIELDS` |
+| Комнаты, WebSocket, snapshot | [architecture.md](architecture.md) | `multiplayer/app.py`, `Game.snapshot()` |
+| Плейлист и локальная музыка | [architecture.md](architecture.md) | `multiplayer/music.py`, `createBattleMusic()`, `music/` |
+| Локальный запуск и проверки | [development.md](development.md) | `multiplayer/tests/` |
+| Обновление продакшена | [deployment.md](deployment.md) | Compose, Docker, Caddy |
+
+Общие инструкции агенту находятся в [корневом AGENTS.md](../AGENTS.md).
+Пользовательский запрос задаёт новое желаемое поведение; при его реализации
+обновляй спецификацию, а не сохраняй устаревший пункт любой ценой.

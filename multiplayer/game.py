@@ -1,0 +1,1352 @@
+"""Server-side rules for Last Fly Standing. No networking lives here."""
+
+from __future__ import annotations
+
+import math
+import random
+import secrets
+from dataclasses import asdict, dataclass, field, replace
+from itertools import count
+
+W, H = 200, 60
+TICK = 1 / 30
+
+MIN_PLAYERS = 1
+PLAYER_MAX_HP = 3
+STAMINA_MAX, STAMINA_REGEN = 100.0, 10.0
+DASH_COST, DASH_DURATION, DASH_DISTANCE = 50.0, 0.5, 30.0
+BOSS_MAX_HP = 300
+BRUNO_MAX_HP = 100
+BRUNO_W, BRUNO_H = 28, 9
+BRUNO_SPEED = 22.0
+BRUNO_LASER_COOLDOWN, BRUNO_LASER_DURATION = 5.0, 3.0
+# Match the centers of the two O glyphs in the browser's ASCII sprite.
+BRUNO_EYES = ((10.5, 2.5), (17.5, 2.5))
+LASER_RADIUS = 0.4
+BRUNO_INTRO_SECONDS, BRUNO_OUTRO_SECONDS = 4.0, 5.0
+BRUNO_INTRO_TEXT = "СЕЙЧАС Я НАПИШУ ЛЕГЕНДУ ПО МТГ."
+BRUNO_OUTRO_TEXT = "Кто будет отвечать на мои ВОПРОСЫ??? ААААААА!!!"
+TURNSTILE_INTRO_SECONDS = 4.0
+TURNSTILE_INTRO_TEXT = "НИКТО НЕ ПРОЙДЁТ ЧЕРЕЗ МОИ ТУРНИКЕТЫ!"
+TURNSTILE_ART = ("|-----------|", "|           |", "|           |")
+TURNSTILE_W, TURNSTILE_H = 13, 3
+TURNSTILE_SPIN = math.tau / 4  # One revolution every four seconds.
+TURNSTILE_RADIUS = math.hypot((TURNSTILE_W - 1) / 2, TURNSTILE_H - 1)
+ABSORPTION_SECONDS = 4.0
+FINAL_INTRO_SECONDS = 4.0
+FINAL_INTRO_TEXT = "НАКОНЕЦ-ТО ПРО МЕНЯ НЕ ЗАБЫЛИ"
+ATTACK_COOLDOWN = 0.5
+BALL_SPEED = 70.0
+
+MAN_W, MAN_H = 21, 17
+MAN_SPEED = 9.0
+MAN_X, MAN_Y = (W - MAN_W) // 2, (H - MAN_H) // 2
+MAN_TOP, MAN_BOTTOM = MAN_Y, MAN_Y + MAN_H - 1
+MOUTH_X, MOUTH_Y = MAN_X + 10, MAN_Y + 5
+MOUTH_CELLS = ((-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0),
+               (-1, 1), (0, 1), (1, 1))
+
+ARROW_LEN = 4
+ARROW_RAMP_SECONDS = 120.0
+ARROW_START_SPEED = 20.0
+ARROW_START_GAP = 0.42
+# The browser client uses this same order to pick each arrow's drawing.
+DIRECTIONS = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1))
+SPAWN_CLEAR_X, SPAWN_CLEAR_Y = 14, 7  # no arrow appears this close to a fly
+FLY_W, FLY_H = 7, 4
+FLY_ROW_SPANS = ((0, 6), (0, 6), (1, 5), (0, 6))  # visible columns per row
+FLY_SPEED_X, FLY_SPEED_Y = 38.0, 19.0
+
+COUNTDOWN_SECONDS = 3.0
+SAD_SECONDS = 1.5
+GULP_SECONDS = 0.27
+OPEN_DISTANCE = 14
+
+# The turnstile phase shortens the pause between tongue attacks.
+TONGUE_WAIT = (4.0, 7.0)
+TURNSTILE_TONGUE_COOLDOWN = 0.5
+TONGUE_WARN = 0.6
+TONGUE_LOCK = 0.18          # aim follows the target until this long before the strike
+TONGUE_EXTEND = 0.1
+TONGUE_HOLD = 0.4           # after landing, the tip chases its target this long
+TONGUE_CHASE_SPEED = 42.0   # on-screen units/s; a fly moves at 38
+BRUNO_LASER_SPEED = TONGUE_CHASE_SPEED / 2
+TONGUE_RETRACT = 0.15
+TONGUE_SPLASH = ((-1, -1), (0, -1), (1, -1),
+                 (-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0),
+                 (-1, 1), (0, 1), (1, 1))
+
+LOBBY, COUNTDOWN, PLAYING, ROUND_OVER, MATCH_OVER = (
+    "lobby", "countdown", "playing", "round_over", "match_over")
+CUTSCENE = "cutscene"
+
+
+@dataclass(frozen=True)
+class RoomSettings:
+    player_hp: int = PLAYER_MAX_HP
+    stamina_max: float = STAMINA_MAX
+    stamina_regen: float = STAMINA_REGEN
+    dash_cost: float = DASH_COST
+    dash_duration: float = DASH_DURATION
+    dash_distance: float = DASH_DISTANCE
+    attack_cooldown: float = ATTACK_COOLDOWN
+    boss_hp: int = BOSS_MAX_HP
+    bruno_hp: int = BRUNO_MAX_HP
+    bruno_laser_cooldown: float = BRUNO_LASER_COOLDOWN
+    bruno_laser_duration: float = BRUNO_LASER_DURATION
+    bruno_laser_speed: float = BRUNO_LASER_SPEED
+    tongue_chase_speed: float = TONGUE_CHASE_SPEED
+    tongue_cooldown_min: float = TONGUE_WAIT[0]
+    tongue_cooldown_max: float = TONGUE_WAIT[1]
+    turnstile_tongue_cooldown: float = TURNSTILE_TONGUE_COOLDOWN
+    laser_damage: int = 1
+    arrow_damage: int = 1
+    tongue_damage: int = 1
+    mouth_damage: int = 1
+    arrow_speed_multiplier: float = 2.0
+    arrow_spawn_multiplier: float = 2.0
+    arrow_ramp_seconds: int = int(ARROW_RAMP_SECONDS)
+    turnstile_speed_multiplier: float = 1.0
+    turnstile_interval_multiplier: float = 1.0
+    turnstile_damage: int = 1
+
+    def updated(self, values: object) -> RoomSettings:
+        limits = {
+            "player_hp": (1, 10000),
+            "stamina_max": (1, 10000),
+            "stamina_regen": (0, 10000),
+            "dash_cost": (0, 10000),
+            "dash_duration": (0.05, 5.0),
+            "dash_distance": (1, 200),
+            "attack_cooldown": (0.1, 10.0),
+            "boss_hp": (1, 10000),
+            "bruno_hp": (1, 10000),
+            "bruno_laser_cooldown": (0, 60),
+            "bruno_laser_duration": (0.5, 30),
+            "bruno_laser_speed": (0, 200),
+            "tongue_chase_speed": (0, 200),
+            "tongue_cooldown_min": (0, 60),
+            "tongue_cooldown_max": (0, 60),
+            "turnstile_tongue_cooldown": (0, 60),
+            "laser_damage": (0, 10000),
+            "arrow_damage": (0, 10000),
+            "tongue_damage": (0, 10000),
+            "mouth_damage": (0, 10000),
+            "arrow_speed_multiplier": (1.0, 10.0),
+            "arrow_spawn_multiplier": (1.0, 10.0),
+            "arrow_ramp_seconds": (1, 3600),
+            "turnstile_speed_multiplier": (0.1, 10.0),
+            "turnstile_interval_multiplier": (0.1, 10.0),
+            "turnstile_damage": (0, 10000),
+        }
+        if not isinstance(values, dict) or not values or values.keys() - limits.keys():
+            raise ValueError("Invalid settings")
+        cleaned = {}
+        for key, value in values.items():
+            low, high = limits[key]
+            if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
+                raise ValueError("Setting outside allowed range")
+            if key in ("player_hp", "boss_hp", "bruno_hp", "arrow_damage",
+                       "tongue_damage", "mouth_damage", "laser_damage", "turnstile_damage", "arrow_ramp_seconds"):
+                if value != int(value):
+                    raise ValueError("Setting must be an integer")
+                value = int(value)
+            cleaned[key] = value
+        result = replace(self, **cleaned)
+        if result.tongue_cooldown_min > result.tongue_cooldown_max:
+            raise ValueError("Minimum tongue cooldown exceeds maximum")
+        return result
+
+
+def move_fly(x: float, y: float, dx: int, dy: int, dt: float) -> tuple[float, float]:
+    """Move freely through the arena, clamping only at its edges."""
+    new_x = max(0.0, min(W - FLY_W, x + dx * FLY_SPEED_X * dt))
+    new_y = max(0.0, min(H - FLY_H, y + dy * FLY_SPEED_Y * dt))
+    return new_x, new_y
+
+
+def chase_point(position: tuple[float, float], target: tuple[float, float],
+                speed: float, dt: float) -> tuple[float, float]:
+    """Follow a point at a capped speed in screen units, without overshooting."""
+    x, y = position
+    dx, dy = target[0] - x, target[1] - y
+    distance = math.hypot(dx, dy * 2)
+    step = speed * dt
+    if distance <= step:
+        return float(target[0]), float(target[1])
+    return x + dx / distance * step, y + dy / distance * step
+
+
+def laser_endpoint(eye: tuple[float, float], aim: tuple[float, float]) -> tuple[float, float]:
+    """Extend the forward ray through its aim point to the arena boundary."""
+    x, y = eye
+    dx, dy = aim[0] - x, aim[1] - y
+    if abs(dx) < 1e-12 and abs(dy) < 1e-12:
+        dx, dy = 0.0, 1.0
+    distances = []
+    if abs(dx) >= 1e-12:
+        distances.append(((W if dx > 0 else 0) - x) / dx)
+    if abs(dy) >= 1e-12:
+        distances.append(((H if dy > 0 else 0) - y) / dy)
+    distance = min(distances)
+    return max(0.0, min(W, x + dx * distance)), max(0.0, min(H, y + dy * distance))
+
+
+@dataclass
+class Player:
+    id: int
+    name: str
+    color: int
+    token: str
+    connected: bool = True
+    x: float = 0.0
+    y: float = 0.0
+    dx: int = 0
+    dy: int = 0
+    alive: bool = False
+    next_attack_at: float = 0.0
+    hp: int = PLAYER_MAX_HP
+    max_hp: int = PLAYER_MAX_HP
+    hit_until: float = 0.0
+    in_mouth: bool = False
+    stamina: float = STAMINA_MAX
+    max_stamina: float = STAMINA_MAX
+    dash_remaining: float = 0.0
+    dash_vx: float = 0.0
+    dash_vy: float = 0.0
+
+    def touches(self, col: int, row: int) -> bool:
+        r = row - int(self.y)
+        if not 0 <= r < FLY_H:
+            return False
+        start, end = FLY_ROW_SPANS[r]
+        return int(self.x) + start <= col <= int(self.x) + end
+
+    @property
+    def center(self) -> tuple[int, int]:
+        return int(self.x) + FLY_W // 2, int(self.y) + FLY_H // 2
+
+
+@dataclass
+class Ball:
+    x: float
+    y: float
+    vx: float
+    vy: float
+    color: int
+
+
+@dataclass
+class Arrow:
+    x: float      # position of the arrow's tip
+    y: float
+    speed: float  # columns per second
+    dx: int = -1
+    dy: int = 0
+    homing: bool = False  # Тимур has it and it is curving into his mouth
+    hit_players: set[int] = field(default_factory=set)
+
+    @property
+    def velocity(self) -> tuple[float, float]:
+        # Rows are about twice as tall as columns are wide. Measuring length on
+        # screen keeps every direction equally fast, and moving dx:dy in cells
+        # keeps diagonal arrows travelling along the line they are drawn on.
+        length = math.hypot(self.dx, self.dy * 2) or 1.0
+        return self.speed * self.dx / length, self.speed * self.dy / length
+
+    def cells(self, x: float, y: float) -> list[tuple[int, int]]:
+        return [(math.floor(x) - i * self.dx, math.floor(y) - i * self.dy)
+                for i in range(ARROW_LEN)]
+
+    @staticmethod
+    def in_catch_zone(x: float, y: float, man_x: float = MAN_X,
+                      man_y: float = MAN_Y) -> bool:
+        return man_x <= x < man_x + MAN_W and man_y <= y < man_y + MAN_H
+
+    def approaching_man(self, man_x: float, man_y: float) -> bool:
+        if self.homing:
+            return True
+        vx, vy = self.velocity
+        return any(self.in_catch_zone(self.x + vx / self.speed * k,
+                                      self.y + vy / self.speed * k, man_x, man_y)
+                   for k in range(OPEN_DISTANCE + 1))
+
+    @property
+    def off_screen(self) -> bool:
+        tail_x = self.x - (ARROW_LEN - 1) * self.dx
+        tail_y = self.y - (ARROW_LEN - 1) * self.dy
+        return ((self.dx < 0 and tail_x < 0) or (self.dx > 0 and tail_x >= W) or
+                (self.dy < 0 and tail_y < 0) or (self.dy > 0 and tail_y >= H))
+
+
+@dataclass
+class Turnstile:
+    x: float  # Top-left corner of the upright ASCII frame.
+    y: float
+    speed: float
+    dx: int = -1
+    dy: int = 0
+    hit_players: set[int] = field(default_factory=set)
+    angle: float = 0.0
+
+    @property
+    def velocity(self) -> tuple[float, float]:
+        length = math.hypot(self.dx, self.dy * 2) or 1.0
+        return self.speed * self.dx / length, self.speed * self.dy / length
+
+    def cells(self, x: float, y: float, angle: float | None = None) -> list[tuple[int, int]]:
+        # Rotate in screen units: a character row is twice as tall as a column.
+        angle = self.angle if angle is None else angle
+        c, s = math.cos(angle), math.sin(angle)
+        points = []
+        for col, row in ((0, 0), (12, 0), (0, 2), (12, 2)):
+            rx, ry = col - 6, (row - 1) * 2
+            points.append((6 + rx * c - ry * s, 1 + (rx * s + ry * c) / 2))
+        cells = set()
+        for start, end in ((0, 1), (0, 2), (1, 3)):
+            ax, ay = points[start]
+            bx, by = points[end]
+            steps = max(1, math.ceil(max(abs(bx - ax), abs(by - ay)) * 2))
+            for i in range(steps + 1):
+                cells.add((math.floor(x) + math.floor(ax + (bx - ax) * i / steps + 0.5),
+                           math.floor(y) + math.floor(ay + (by - ay) * i / steps + 0.5)))
+        return sorted(cells)
+
+    @property
+    def off_screen(self) -> bool:
+        cx, cy = self.x + 6, self.y + 1
+        # Keep the full rotation envelope until it has left the arena.
+        return ((self.dx < 0 and cx + TURNSTILE_RADIUS + 1 <= 0) or
+                (self.dx > 0 and cx - TURNSTILE_RADIUS - 1 >= W) or
+                (self.dy < 0 and cy + TURNSTILE_RADIUS / 2 + 1 <= 0) or
+                (self.dy > 0 and cy - TURNSTILE_RADIUS / 2 - 1 >= H))
+
+
+class Game:
+    def __init__(self, rng: random.Random | None = None):
+        self.rng = rng or random.Random()
+        self.players: dict[int, Player] = {}
+        self.next_id = 1
+        self.host_id: int | None = None
+        self.phase = LOBBY
+        self.timer = 0.0
+        self.round = 0
+        self.message = ""
+        self.feed = ""
+        self.feed_timer = 0.0
+        self.man_speed = MAN_SPEED
+        self.settings = RoomSettings()
+        self._clear_arena()
+
+    def _clear_arena(self) -> None:
+        self.arrows: list[Arrow] = []
+        self.turnstiles: list[Turnstile] = []
+        self.turnstiles_active = False
+        self.final_phase = False
+        self.absorption_origins: list[tuple[Turnstile, float, float, float]] = []
+        self.balls: list[Ball] = []
+        self.boss_hp = self.settings.boss_hp
+        self.boss_hit = 0.0
+        self.bruno_hp = self.settings.bruno_hp
+        self.bruno_active = False
+        self.bruno_summoned = False
+        self.bruno_x, self.bruno_y = (W - BRUNO_W) / 2, 9.0
+        self.bruno_direction = 1
+        self.bruno_hit = 0.0
+        self.bruno_laser_firing = False
+        self.bruno_laser_warning = 0.0
+        self.bruno_laser_target: int | None = None
+        self.bruno_laser_aim = (W / 2, float(H))
+        self.bruno_laser_elapsed = 0.0
+        self.bruno_laser_cooldown = 0.0
+        self.bruno_laser_hit_players: set[int] = set()
+        self.scene = ""
+        self.man_x, self.man_y = float(MAN_X), float(MAN_Y)
+        self.man_moving = False
+        self.walk_distance = 0.0
+        self.elapsed = 0.0
+        self.music_elapsed = 0.0
+        self.music_seed = secrets.token_hex(8)
+        self.spawn_timer = 0.4
+        self.gulp = 0.0
+        self.sad = 0.0
+        self.tongue_state = "idle"
+        self.tongue_timer = self._tongue_wait()
+        self.tongue_spot = (MOUTH_X, MOUTH_Y)
+        self.tongue_tip = (MOUTH_X, MOUTH_Y)
+        self.tongue_pos = (float(MOUTH_X), float(MOUTH_Y))
+        self.tongue_target: int | None = None
+        self.tongue_hit_players: set[int] = set()
+
+    # ---- players -----------------------------------------------------
+
+    @property
+    def mouth(self) -> tuple[int, int]:
+        return round(self.man_x + 10), round(self.man_y + 5)
+
+    def add_player(self, name: str) -> Player:
+        used = {p.color for p in self.players.values()}
+        color = next(i for i in count() if i not in used)
+        player = Player(self.next_id, self._unique_name(name), color,
+                        secrets.token_urlsafe(18), hp=self.settings.player_hp,
+                        max_hp=self.settings.player_hp, stamina=self.settings.stamina_max,
+                        max_stamina=self.settings.stamina_max)
+        self.next_id += 1
+        self.players[player.id] = player
+        if self.host_id is None:
+            self.host_id = player.id
+        return player
+
+    def _unique_name(self, name: str) -> str:
+        names = {p.name for p in self.players.values()}
+        if name not in names:
+            return name
+        for n in count(2):
+            suffix = f" {n}"
+            candidate = f"{name[:12 - len(suffix)]}{suffix}"
+            if candidate not in names:
+                return candidate
+
+    def reconnect(self, token: str) -> Player | None:
+        for p in self.players.values():
+            if secrets.compare_digest(p.token, token):
+                p.connected = True
+                if self.host_id is None:
+                    self.host_id = p.id
+                return p
+        return None
+
+    def disconnect(self, pid: int) -> None:
+        p = self.players.get(pid)
+        if p is None:
+            return
+        p.connected = False
+        p.dx = p.dy = 0
+        if self.phase in (COUNTDOWN, PLAYING, CUTSCENE) and p.alive:
+            self._eliminate(p, f"{p.name} left")
+        if self.phase == LOBBY:
+            del self.players[pid]
+        if self.host_id == pid:
+            self.host_id = next(
+                (q.id for q in self.players.values() if q.connected), None)
+
+    def set_input(self, pid: int, dx: int, dy: int) -> None:
+        p = self.players.get(pid)
+        if p is not None and self.phase != CUTSCENE:
+            p.dx, p.dy = dx, dy
+
+    def attack(self, pid: int) -> bool:
+        p = self.players.get(pid)
+        if (self.phase != PLAYING or (self.boss_hp <= 0 and not self.bruno_active) or p is None or
+                not p.alive or not p.connected or self.elapsed + 1e-9 < p.next_attack_at):
+            return False
+        x, y = p.center
+        target_x, target_y = self._shot_target()
+        to_x, to_y = target_x - x, target_y - y
+        distance = math.hypot(to_x, to_y * 2) or 1.0
+        self.balls.append(Ball(float(x), float(y), BALL_SPEED * to_x / distance,
+                               BALL_SPEED * to_y / distance, p.color))
+        p.next_attack_at = self.elapsed + self.settings.attack_cooldown
+        return True
+
+    def connected(self) -> list[Player]:
+        return [p for p in self.players.values() if p.connected]
+
+    def dash(self, pid: int) -> bool:
+        p = self.players.get(pid)
+        if (self.phase != PLAYING or p is None or not p.alive or not p.connected or
+                p.dash_remaining > 0 or p.stamina + 1e-9 < self.settings.dash_cost):
+            return False
+        dx, dy = (p.dx, p.dy) if p.dx or p.dy else (0, -1)
+        length = math.hypot(dx, dy)
+        speed = self.settings.dash_distance / self.settings.dash_duration
+        p.dash_vx = speed * dx / length
+        p.dash_vy = speed * dy / length / 2  # Rows are twice as tall as columns.
+        p.stamina = max(0.0, p.stamina - self.settings.dash_cost)
+        p.dash_remaining = self.settings.dash_duration
+        return True
+
+    def alive(self) -> list[Player]:
+        return [p for p in self.players.values() if p.alive]
+
+    # ---- match flow --------------------------------------------------
+
+    def update_settings(self, pid: int, values: object) -> str | None:
+        player = self.players.get(pid)
+        if pid != self.host_id or player is None or not player.connected:
+            return "host_only"
+        if self.phase not in (LOBBY, ROUND_OVER, MATCH_OVER):
+            return "in_progress"
+        try:
+            settings = self.settings.updated(values)
+        except ValueError:
+            return "invalid"
+        self.settings = settings
+        if self.phase in (LOBBY, ROUND_OVER):
+            self.boss_hp = settings.boss_hp
+            self.bruno_hp = settings.bruno_hp
+            for p in self.players.values():
+                p.max_hp = settings.player_hp
+                p.max_stamina = settings.stamina_max
+                p.stamina = min(p.stamina, p.max_stamina)
+                if self.phase == LOBBY:
+                    p.hp = p.max_hp
+                    p.stamina = p.max_stamina
+        return None
+
+    def start(self, pid: int) -> bool:
+        if pid != self.host_id or self.phase not in (LOBBY, ROUND_OVER, MATCH_OVER):
+            return False
+        for p in [p for p in self.players.values() if not p.connected]:
+            del self.players[p.id]
+        if len(self.players) < MIN_PLAYERS:
+            return False
+        if self.phase != ROUND_OVER:
+            self.round = 0
+        self._begin_round()
+        return True
+
+    def _begin_round(self) -> None:
+        self.round += 1
+        self._clear_arena()
+        racers = self.connected()
+        for p in self.players.values():
+            p.alive = False
+            p.hp = 0
+            p.max_hp = self.settings.player_hp
+            p.hit_until = 0.0
+            p.in_mouth = False
+            p.dx = p.dy = 0
+            p.next_attack_at = 0.0
+            p.stamina = p.max_stamina = self.settings.stamina_max
+            p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+        # Alternate sides so odd groups differ by only one player.
+        for side, group in enumerate((racers[::2], racers[1::2])):
+            for i, p in enumerate(group):
+                p.alive = True
+                p.hp = p.max_hp
+                p.x = ((MAN_X + MAN_W + W - FLY_W) / 2 if side == 0
+                       else (MAN_X - FLY_W) / 2)
+                p.y = float(round((i + 0.5) * H / len(group) - FLY_H / 2))
+                p.y = max(0.0, min(H - FLY_H, p.y))
+        self.phase = COUNTDOWN
+        self.timer = COUNTDOWN_SECONDS
+        self.message = ""
+        self.feed = ""
+
+    def _to_lobby(self, message: str) -> None:
+        self.phase = LOBBY
+        self.message = message
+        self.round = 0
+        self._clear_arena()
+        for p in [p for p in self.players.values() if not p.connected]:
+            del self.players[p.id]
+        for p in self.players.values():
+            p.alive = False
+            p.hp = p.max_hp = self.settings.player_hp
+            p.hit_until = 0.0
+            p.in_mouth = False
+            p.stamina = p.max_stamina = self.settings.stamina_max
+            p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+        if self.host_id not in self.players:
+            self.host_id = next(iter(self.players), None)
+
+    def _resolve_round(self) -> None:
+        if self.boss_hp <= 0 and self.turnstiles_active and not self.final_phase and self.alive():
+            self._begin_absorption()
+            return
+        if self.boss_hp <= 0 and self.scene != "turnstile_absorb" and not self.bruno_active:
+            self.phase = MATCH_OVER
+            self.message = "Victory! Тимур defeated!"
+            self.timer = 0.0
+            self.tongue_state = "idle"
+            self.man_moving = False
+            self.arrows.clear()
+            self.turnstiles.clear()
+            self.absorption_origins.clear()
+            self.balls.clear()
+            self.bruno_laser_firing = False
+            self.bruno_laser_warning = 0.0
+            self.bruno_laser_target = None
+            for p in self.players.values():
+                p.dx = p.dy = 0
+                p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+            return
+        if self.alive():
+            return
+        self.message = "All flies are down!"
+        self.scene = ""
+        self.phase = ROUND_OVER
+        self.timer = 0.0
+        self.tongue_state = "idle"
+        self.tongue_target = None
+        self.man_moving = False
+        self.bruno_active = False
+        self.bruno_laser_firing = False
+        self.bruno_laser_warning = 0.0
+        self.bruno_laser_target = None
+        self.arrows.clear()
+        self.turnstiles.clear()
+        self.absorption_origins.clear()
+        self.balls.clear()
+        for p in self.players.values():
+            p.dx = p.dy = 0
+
+    # ---- simulation --------------------------------------------------
+
+    def _begin_scene(self, scene: str) -> None:
+        self.bruno_laser_firing = False
+        self.bruno_laser_warning = 0.0
+        self.bruno_laser_target = None
+        self.phase = CUTSCENE
+        self.scene = scene
+        self.timer, self.message = {
+            "bruno_intro": (BRUNO_INTRO_SECONDS, BRUNO_INTRO_TEXT),
+            "bruno_outro": (BRUNO_OUTRO_SECONDS, BRUNO_OUTRO_TEXT),
+            "turnstile_intro": (TURNSTILE_INTRO_SECONDS, TURNSTILE_INTRO_TEXT),
+            "turnstile_absorb": (ABSORPTION_SECONDS, "ААААААА!!!"),
+            "final_intro": (FINAL_INTRO_SECONDS, FINAL_INTRO_TEXT),
+        }[scene]
+        self.arrows.clear()
+        if scene != "turnstile_absorb":
+            self.turnstiles.clear()
+        self.balls.clear()
+        self.man_moving = False
+        self.sad = self.gulp = self.boss_hit = self.bruno_hit = 0.0
+        self.tongue_state = "idle"
+        self.tongue_target = None
+        self.tongue_tip = self.mouth
+        self.tongue_timer = self._tongue_wait()
+        for p in self.players.values():
+            p.dx = p.dy = 0
+
+    def _begin_absorption(self) -> None:
+        self.final_phase = True
+        self.turnstiles_active = False
+        self.bruno_active = False
+        self._begin_scene("turnstile_absorb")
+        self.turnstiles = [gate for gate in self.turnstiles
+                           if any(0 <= x < W and 0 <= y < H for x, y in gate.cells(gate.x, gate.y))]
+        self.absorption_origins = [(gate, gate.x, gate.y, gate.angle) for gate in self.turnstiles]
+        for p in self.players.values():
+            p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+
+    def _absorb_turnstiles(self) -> None:
+        progress = max(0.0, min(1.0, 1 - self.timer / ABSORPTION_SECONDS))
+        pull = progress * progress
+        mouth_x, mouth_y = self.mouth
+        kept = []
+        remaining_origins = []
+        for gate, x, y, angle in self.absorption_origins:
+            vx, vy = gate.velocity
+            gate.x = (x + vx * ABSORPTION_SECONDS * progress) * (1 - pull) + (mouth_x - 6) * pull
+            gate.y = (y + vy * ABSORPTION_SECONDS * progress) * (1 - pull) + (mouth_y - 1) * pull
+            gate.angle = (angle + TURNSTILE_SPIN * ABSORPTION_SECONDS * progress) % math.tau
+            if progress < 1 and math.hypot(gate.x + 6 - mouth_x, (gate.y + 1 - mouth_y) * 2) > 2:
+                kept.append(gate)
+                remaining_origins.append((gate, x, y, angle))
+        self.turnstiles = kept
+        self.absorption_origins = remaining_origins
+        self.boss_hp = min(self.settings.boss_hp, round(self.settings.boss_hp * progress))
+
+    def _revive_bosses(self) -> None:
+        self.boss_hp = self.settings.boss_hp
+        self.absorption_origins.clear()
+        self.bruno_hp = self.settings.bruno_hp
+        self.bruno_x, self.bruno_y = (W - BRUNO_W) / 2, 9.0
+        self.bruno_direction = 1
+        self.bruno_laser_elapsed = self.bruno_laser_cooldown = 0.0
+        self.bruno_laser_hit_players.clear()
+        self.bruno_active = True
+        self._begin_scene("final_intro")
+
+    def _shot_target(self) -> tuple[float, float]:
+        if self.bruno_active:
+            return self.bruno_x + BRUNO_W / 2, self.bruno_y + BRUNO_H / 2
+        return self.man_x + MAN_W / 2, self.man_y + MAN_H / 2
+
+    def _bruno_contains(self, x: float, y: float) -> bool:
+        cx, cy = self._shot_target()
+        dx, dy = abs(x - cx), abs(y - cy)
+        return dy <= BRUNO_H / 2 and dx <= BRUNO_W / 2 - dy * BRUNO_W / (2 * BRUNO_H)
+
+    def _move_bruno(self, dt: float) -> None:
+        self.bruno_x += self.bruno_direction * BRUNO_SPEED * dt
+        if self.bruno_x <= 0 or self.bruno_x >= W - BRUNO_W:
+            self.bruno_x = max(0.0, min(W - BRUNO_W, self.bruno_x))
+            self.bruno_direction *= -1
+
+    def _prepare_bruno_laser(self) -> None:
+        center_x = (W - BRUNO_W) / 2
+        if (self.bruno_active and not self.bruno_laser_firing and self.bruno_laser_warning <= 0 and
+                self.bruno_laser_cooldown <= 1e-9 and abs(self.bruno_x - center_x) < 1e-7):
+            prey = self._closest_fly((self.bruno_x + BRUNO_W / 2, self.bruno_y + 2.5))
+            if prey is None:
+                return
+            self.bruno_x = center_x
+            self.bruno_laser_warning = TONGUE_WARN
+            self.bruno_laser_target = prey.id
+            self.bruno_laser_aim = tuple(map(float, prey.center))
+            self.bruno_laser_elapsed = 0.0
+            self.bruno_laser_hit_players.clear()
+
+    def _bruno_laser_prey(self) -> Player | None:
+        p = self.players.get(self.bruno_laser_target)
+        return p if p is not None and p.alive and p.connected else None
+
+    def _finish_bruno_laser(self) -> None:
+        self.bruno_laser_firing = False
+        self.bruno_laser_warning = 0.0
+        self.bruno_laser_target = None
+        self.bruno_laser_cooldown = self.settings.bruno_laser_cooldown
+
+    def _bruno_step_limit(self, limit: float) -> float:
+        self._prepare_bruno_laser()
+        if self.bruno_laser_warning > 0:
+            return min(limit, self.bruno_laser_warning)
+        if self.bruno_laser_firing:
+            return min(limit, self.settings.bruno_laser_duration - self.bruno_laser_elapsed)
+        if self.bruno_laser_cooldown > 1e-9:
+            return min(limit, self.bruno_laser_cooldown)
+        crossing = ((W - BRUNO_W) / 2 - self.bruno_x) / (self.bruno_direction * BRUNO_SPEED)
+        return min(limit, crossing) if crossing > 1e-9 else limit
+
+    def _update_bruno(self, dt: float) -> tuple[tuple[float, float], tuple[float, float]] | None:
+        if self.bruno_laser_warning > 0:
+            prey = self._bruno_laser_prey()
+            if prey is None:
+                # A replacement target gets its own full warning.
+                prey = self._closest_fly((self.bruno_x + BRUNO_W / 2, self.bruno_y + 2.5))
+                if prey is None:
+                    self._finish_bruno_laser()
+                    return None
+                self.bruno_laser_target = prey.id
+                self.bruno_laser_warning = TONGUE_WARN
+                self.bruno_laser_aim = tuple(map(float, prey.center))
+                return None
+            self.bruno_laser_warning = max(0.0, self.bruno_laser_warning - dt)
+            if self.bruno_laser_warning > TONGUE_LOCK + 1e-9:
+                self.bruno_laser_aim = tuple(map(float, prey.center))
+            if self.bruno_laser_warning <= 1e-9:
+                self.bruno_laser_warning = 0.0
+                self.bruno_laser_firing = True
+            return None
+        if not self.bruno_laser_firing:
+            self._move_bruno(dt)
+            self.bruno_laser_cooldown = max(0.0, self.bruno_laser_cooldown - dt)
+            return None
+        duration = self.settings.bruno_laser_duration
+        prey = self._bruno_laser_prey()
+        if prey is None:
+            self._finish_bruno_laser()
+            return None
+        start = self.bruno_laser_aim
+        self.bruno_laser_aim = chase_point(start, prey.center, self.settings.bruno_laser_speed, dt)
+        self.bruno_laser_elapsed = min(duration, self.bruno_laser_elapsed + dt)
+        if self.bruno_laser_elapsed >= duration - 1e-9:
+            self.bruno_laser_elapsed = duration
+            self._finish_bruno_laser()
+        return start, self.bruno_laser_aim
+
+    @staticmethod
+    def _laser_hits_fly(x: float, y: float, eye: tuple[float, float],
+                        target: tuple[float, float]) -> bool:
+        """Intersect the ray with the fly's four visible row spans."""
+        x, y = math.floor(x), math.floor(y)
+        ex, ey = eye
+        end_x, end_y = laser_endpoint(eye, target)
+        dx, dy = end_x - ex, end_y - ey
+        for row, (left, right) in enumerate(FLY_ROW_SPANS):
+            bounds = ((x + left - LASER_RADIUS, x + right + 1 + LASER_RADIUS),
+                      (y + row - LASER_RADIUS / 2, y + row + 1 + LASER_RADIUS / 2))
+            lo, hi = 0.0, 1.0
+            for origin, delta, (low, high) in zip((ex, ey), (dx, dy), bounds):
+                if abs(delta) < 1e-12:
+                    if not low <= origin <= high:
+                        hi = -1.0
+                        break
+                else:
+                    a, b = (low - origin) / delta, (high - origin) / delta
+                    lo, hi = max(lo, min(a, b)), min(hi, max(a, b))
+            if lo <= hi:
+                return True
+        return False
+
+    def _damage_bruno_lasers(self, sweep: tuple[tuple[float, float], tuple[float, float]],
+                             previous: dict[int, tuple[float, float]]) -> None:
+        if not self.bruno_active:
+            return
+        eyes = [(self.bruno_x + dx, self.bruno_y + dy) for dx, dy in BRUNO_EYES]
+        start, end = sweep
+        # A tiny aim movement near an eye can rotate the distant end a long way.
+        # Bound sampling by angular travel over the whole arena, not just aim travel.
+        beam_travel = 0.0
+        for eye in eyes:
+            first, last = laser_endpoint(eye, start), laser_endpoint(eye, end)
+            a = math.atan2((first[1] - eye[1]) * 2, first[0] - eye[0])
+            b = math.atan2((last[1] - eye[1]) * 2, last[0] - eye[0])
+            angle = abs((b - a + math.pi) % (2 * math.pi) - math.pi)
+            beam_travel = max(beam_travel, math.hypot(W, H * 2) * angle)
+        for p in self.alive():
+            if p.id in self.bruno_laser_hit_players or p.dash_remaining > 0:
+                continue
+            x, y = previous.get(p.id, (p.x, p.y))
+            # Sample simultaneous player and beam movement at sub-cell spacing.
+            # This catches a sweeping beam or a fast fly crossing between ticks.
+            travel = beam_travel + math.hypot(p.x - x, (p.y - y) * 2)
+            steps = max(1, math.ceil(travel * 2))
+            for i in range(steps + 1):
+                t = i / steps
+                aim = (start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t)
+                if any(self._laser_hits_fly(x + (p.x - x) * t, y + (p.y - y) * t, eye, aim)
+                       for eye in eyes):
+                    if self._damage(p, self.settings.laser_damage, f"Bruno's lasers hit {p.name}"):
+                        self.bruno_laser_hit_players.add(p.id)
+                    break
+
+    def tick(self, dt: float = TICK) -> None:
+        if self.phase in (COUNTDOWN, PLAYING, CUTSCENE):
+            self.music_elapsed += dt
+        if self.phase != PLAYING or dt <= 0:
+            self._tick(dt)
+            return
+        remaining = dt
+        while remaining > 1e-9:
+            # Split at dash expiration: both movement and protection stop at
+            # the configured duration, even when it falls between server ticks.
+            boundary = min((p.dash_remaining for p in self.alive()
+                            if p.dash_remaining > 0), default=remaining)
+            step = min(remaining, boundary)
+            if self.bruno_active:
+                step = self._bruno_step_limit(min(step, TICK))
+            self._tick(step)
+            for p in self.alive():
+                p.stamina = min(p.max_stamina, p.stamina + self.settings.stamina_regen * step)
+                p.dash_remaining = max(0.0, p.dash_remaining - step)
+                if p.dash_remaining < 1e-9:
+                    p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+            remaining -= step
+            if self.phase != PLAYING:
+                break
+            if self.bruno_active:
+                self._prepare_bruno_laser()
+
+    def _tick(self, dt: float) -> None:
+        if self.phase == CUTSCENE:
+            if not self.alive():
+                self._resolve_round()
+                return
+            self.timer -= dt
+            if self.scene == "turnstile_absorb":
+                self._absorb_turnstiles()
+            if self.timer <= 0:
+                if self.scene == "turnstile_absorb":
+                    self._revive_bosses()
+                    return
+                if self.scene == "bruno_outro":
+                    self._begin_scene("turnstile_intro")
+                    return
+                self.bruno_active = self.scene in ("bruno_intro", "final_intro")
+                if self.scene == "final_intro":
+                    self.tongue_timer = self._tongue_wait()
+                if self.scene == "turnstile_intro":
+                    self.turnstiles_active = True
+                    self.tongue_timer = self._tongue_wait()
+                self.phase = PLAYING
+                self.scene = self.message = ""
+                if self.turnstiles_active:
+                    self.spawn_timer = ARROW_START_GAP / self.settings.turnstile_interval_multiplier
+                elif self.final_phase:
+                    self.spawn_timer = ARROW_START_GAP / self.settings.arrow_spawn_multiplier
+                else:
+                    self.spawn_timer = 0.4
+            return
+        if self.feed_timer > 0:
+            self.feed_timer -= dt
+            if self.feed_timer <= 0:
+                self.feed = ""
+        if self.phase == COUNTDOWN:
+            if not self.alive():
+                self._resolve_round()
+                return
+            self.timer -= dt
+            if self.timer <= 0:
+                self.phase = PLAYING
+        elif self.phase == PLAYING:
+            self.elapsed += dt
+            self.sad = max(0.0, self.sad - dt)
+            self.gulp = max(0.0, self.gulp - dt)
+            self.boss_hit = max(0.0, self.boss_hit - dt)
+            self.bruno_hit = max(0.0, self.bruno_hit - dt)
+            laser_sweep = None
+            previous = {p.id: (p.x, p.y) for p in self.alive()}
+            if not self.bruno_active or self.final_phase:
+                self._move_man(dt)
+            self._move_flies(dt)
+            if self.bruno_active:
+                laser_sweep = self._update_bruno(dt)
+            self._move_balls(dt)
+            if self.phase == CUTSCENE:
+                return
+            if self.boss_hp <= 0:
+                self._resolve_round()
+                if self.phase != PLAYING:
+                    return
+            if self.turnstiles_active:
+                self._spawn_turnstiles(dt)
+                self._move_turnstiles(dt, previous)
+            else:
+                self._spawn_arrows(dt)
+                self._move_arrows(dt)
+            if laser_sweep is not None:
+                self._damage_bruno_lasers(laser_sweep, previous)
+            if self.boss_hp > 0 and (not self.bruno_active or self.final_phase):
+                self._update_tongue(dt)
+            self._resolve_round()
+
+    def _move_flies(self, dt: float) -> None:
+        for p in self.alive():
+            vx, vy = ((p.dash_vx, p.dash_vy) if p.dash_remaining > 0 else
+                      (p.dx * FLY_SPEED_X, p.dy * FLY_SPEED_Y))
+            # Check the entire path, including its start, so a fast fly cannot
+            # cross the mouth between ticks without getting eaten.
+            steps = max(1, math.ceil(max(abs(vx), abs(vy)) * dt * 2))
+            self._eat_at_mouth(p)
+            for _ in range(steps):
+                if not p.alive:
+                    break
+                p.x = max(0.0, min(W - FLY_W, p.x + vx * dt / steps))
+                p.y = max(0.0, min(H - FLY_H, p.y + vy * dt / steps))
+                self._eat_at_mouth(p)
+
+    def _eat_at_mouth(self, p: Player) -> None:
+        mouth_x, mouth_y = self.mouth
+        touching = p.alive and any(p.touches(mouth_x + dx, mouth_y + dy)
+                                   for dx, dy in MOUTH_CELLS)
+        if touching and not p.in_mouth:
+            if self._damage(p, self.settings.mouth_damage, f"Тимур bit {p.name}"):
+                p.in_mouth = True
+                self.gulp = GULP_SECONDS
+                self.sad = 0.0
+        if not touching:
+            p.in_mouth = False
+
+    def _move_man(self, dt: float) -> None:
+        """Walk toward the nearest fly; plant both feet while attacking with the tongue."""
+        self.man_moving = False
+        prey = self._closest_fly()
+        if self.tongue_state != "idle" or self.boss_hp <= 0 or prey is None:
+            return
+        to_x = prey.center[0] - (self.man_x + MAN_W / 2)
+        to_y = prey.center[1] - (self.man_y + MAN_H / 2)
+        distance = math.hypot(to_x, to_y * 2)
+        if distance == 0:
+            return
+        step = min(distance, self.man_speed * dt)
+        dx, dy = to_x / distance * step, to_y / distance * step
+        steps = max(1, math.ceil(max(abs(dx), abs(dy)) * 2))
+        old_x, old_y = self.man_x, self.man_y
+        for _ in range(steps):
+            self.man_x = max(0.0, min(W - MAN_W, self.man_x + dx / steps))
+            self.man_y = max(0.0, min(H - MAN_H, self.man_y + dy / steps))
+            for p in self.alive():
+                self._eat_at_mouth(p)
+        travelled = math.hypot(self.man_x - old_x, (self.man_y - old_y) * 2)
+        self.walk_distance += travelled
+        self.man_moving = travelled > 1e-9
+        self.tongue_tip = self.mouth
+
+    def _move_balls(self, dt: float) -> None:
+        kept: list[Ball] = []
+        for ball in self.balls:
+            if self.boss_hp <= 0 and not self.bruno_active:
+                break
+            # Keep auto-aim useful while the boss walks across the arena.
+            speed = math.hypot(ball.vx, ball.vy * 2)
+            target_x, target_y = self._shot_target()
+            to_x = target_x - ball.x
+            to_y = target_y - ball.y
+            distance = math.hypot(to_x, to_y * 2) or 1.0
+            ball.vx, ball.vy = speed * to_x / distance, speed * to_y / distance
+            new_x, new_y = ball.x + ball.vx * dt, ball.y + ball.vy * dt
+            steps = max(1, math.ceil(max(abs(ball.vx), abs(ball.vy)) * dt))
+            contains = (self._bruno_contains if self.bruno_active else
+                        lambda x, y: Arrow.in_catch_zone(x, y, self.man_x, self.man_y))
+            hit = any(contains(ball.x + (new_x - ball.x) * i / steps,
+                               ball.y + (new_y - ball.y) * i / steps)
+                      for i in range(steps + 1))
+            if hit:
+                if self.bruno_active:
+                    self.bruno_hp = max(0, self.bruno_hp - 1)
+                    self.bruno_hit = 0.12
+                    if self.bruno_hp == 0:
+                        self.bruno_active = False
+                        if not self.final_phase:
+                            self._begin_scene("bruno_outro")
+                            return
+                        self.bruno_laser_firing = False
+                        self.bruno_laser_warning = 0.0
+                        self.bruno_laser_target = None
+                else:
+                    self.boss_hp = max(0, self.boss_hp - 1)
+                    self.boss_hit = 0.12
+                    if not self.final_phase and not self.bruno_summoned and 0 < self.boss_hp <= self.settings.boss_hp / 2:
+                        self.bruno_summoned = True
+                        self._begin_scene("bruno_intro")
+                        return
+            elif 0 <= new_x < W and 0 <= new_y < H:
+                ball.x, ball.y = new_x, new_y
+                kept.append(ball)
+        self.balls = kept
+
+    def _spawn_arrows(self, dt: float) -> None:
+        if self.turnstiles_active or (self.final_phase and self.phase != PLAYING):
+            return
+        self.spawn_timer -= dt
+        while self.spawn_timer <= 0:
+            if self.final_phase:
+                # The final fight immediately uses the configured maxima.
+                speed = ARROW_START_SPEED * self.settings.arrow_speed_multiplier
+                gap = ARROW_START_GAP / self.settings.arrow_spawn_multiplier
+            else:
+                # Both curves share the room's ramp duration, with independent caps.
+                progress = max(0.0, min(1.0, self.elapsed / self.settings.arrow_ramp_seconds))
+                ramp = progress * progress * (3.0 - 2.0 * progress)
+                speed_multiplier = 1.0 + (self.settings.arrow_speed_multiplier - 1.0) * ramp
+                spawn_multiplier = 1.0 + (self.settings.arrow_spawn_multiplier - 1.0) * ramp
+                speed = ARROW_START_SPEED * speed_multiplier * self.rng.uniform(0.85, 1.2)
+                gap = ARROW_START_GAP / spawn_multiplier
+            arrow = self._new_arrow(speed)
+            if arrow is not None:
+                self.arrows.append(arrow)
+            if not self.final_phase:
+                gap = self.rng.uniform(gap * 0.6, gap * 1.2)
+            self.spawn_timer += gap
+
+    def _new_arrow(self, speed: float) -> Arrow | None:
+        """Pick a direction and an edge, avoiding spots right next to a fly."""
+        for _ in range(8):
+            dx, dy = self.rng.choice(DIRECTIONS)
+            if dy == 0 or (dx != 0 and self.rng.random() < 0.5):
+                x = -1 if dx > 0 else W
+                y = self.rng.randrange(H)
+            else:
+                x = self.rng.randrange(W)
+                y = -1 if dy > 0 else H
+            if all(abs(p.center[0] - x) >= SPAWN_CLEAR_X or
+                   abs(p.center[1] - y) >= SPAWN_CLEAR_Y for p in self.alive()):
+                return Arrow(float(x), float(y), speed, dx, dy)
+        return None
+
+    def _spawn_turnstiles(self, dt: float) -> None:
+        if not self.turnstiles_active or self.final_phase:
+            return
+        self.spawn_timer -= dt
+        while self.spawn_timer <= 0:
+            gate = self._new_turnstile(ARROW_START_SPEED * self.settings.turnstile_speed_multiplier)
+            if gate is not None:
+                self.turnstiles.append(gate)
+            self.spawn_timer += ARROW_START_GAP / self.settings.turnstile_interval_multiplier
+
+    def _new_turnstile(self, speed: float) -> Turnstile | None:
+        for _ in range(8):
+            dx, dy = self.rng.choice(DIRECTIONS)
+            if dy == 0 or (dx != 0 and self.rng.random() < 0.5):
+                x = -TURNSTILE_W if dx > 0 else W
+                y = self.rng.randrange(H - TURNSTILE_H + 1)
+            else:
+                x = self.rng.randrange(W - TURNSTILE_W + 1)
+                y = -TURNSTILE_H if dy > 0 else H
+            if all(not (x - SPAWN_CLEAR_X < p.x + FLY_W and x + TURNSTILE_W + SPAWN_CLEAR_X > p.x and
+                        y - SPAWN_CLEAR_Y < p.y + FLY_H and y + TURNSTILE_H + SPAWN_CLEAR_Y > p.y)
+                   for p in self.alive()):
+                return Turnstile(float(x), float(y), speed, dx, dy)
+        return None
+
+    @staticmethod
+    def _turnstile_hits_fly(gate: Turnstile, x: float, y: float, px: float, py: float,
+                           angle: float | None = None) -> bool:
+        fly_x, fly_y = math.floor(px), math.floor(py)
+        for col, row in gate.cells(x, y, angle):
+            r = row - fly_y
+            if 0 <= r < FLY_H:
+                left, right = FLY_ROW_SPANS[r]
+                if fly_x + left <= col <= fly_x + right:
+                    return True
+        return False
+
+    def _move_turnstiles(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
+        kept: list[Turnstile] = []
+        for gate in self.turnstiles:
+            vx, vy = gate.velocity
+            end_x, end_y = gate.x + vx * dt, gate.y + vy * dt
+            rotation = TURNSTILE_SPIN * dt
+            for p in self.alive():
+                if p.id in gate.hit_players or p.dash_remaining > 0:
+                    continue
+                px, py = previous.get(p.id, (p.x, p.y))
+                if (max(gate.x, end_x) + 6 + TURNSTILE_RADIUS + 1 < min(px, p.x) or
+                        min(gate.x, end_x) + 6 - TURNSTILE_RADIUS - 1 > max(px, p.x) + FLY_W or
+                        max(gate.y, end_y) + 1 + TURNSTILE_RADIUS / 2 + 1 < min(py, p.y) or
+                        min(gate.y, end_y) + 1 - TURNSTILE_RADIUS / 2 - 1 > max(py, p.y) + FLY_H):
+                    continue
+                steps = max(1, math.ceil(max(abs(vx * dt) + abs(p.x - px),
+                                             abs(vy * dt) + abs(p.y - py)) * 2
+                                         + abs(rotation) * TURNSTILE_RADIUS * 2))
+                for i in range(steps + 1):
+                    t = i / steps
+                    if self._turnstile_hits_fly(gate, gate.x + vx * dt * t, gate.y + vy * dt * t,
+                                               px + (p.x - px) * t, py + (p.y - py) * t,
+                                               gate.angle + rotation * t):
+                        if self._damage(p, self.settings.turnstile_damage, f"{p.name} hit a turnstile"):
+                            gate.hit_players.add(p.id)
+                        break
+            gate.x, gate.y = end_x, end_y
+            gate.angle = (gate.angle + rotation) % math.tau
+            if not gate.off_screen:
+                kept.append(gate)
+        self.turnstiles = kept
+
+    def _move_arrows(self, dt: float) -> None:
+        kept: list[Arrow] = []
+        for a in self.arrows:
+            if a.homing:
+                if not self._curve_into_mouth(a, dt):
+                    kept.append(a)
+                continue
+            vx, vy = a.velocity
+            new_x, new_y = a.x + vx * dt, a.y + vy * dt
+            # Sweep the whole path so fast arrows cannot skip over a fly.
+            steps = max(1, math.ceil(max(abs(vx), abs(vy)) * dt))
+            for i in range(steps + 1):
+                x = a.x + (new_x - a.x) * i / steps
+                y = a.y + (new_y - a.y) * i / steps
+                cells = a.cells(x, y)
+                if any(a.in_catch_zone(col, row, self.man_x, self.man_y)
+                       for col, row in cells):
+                    a.x, a.y = x, y
+                    a.homing = True
+                    break
+                for p in self.alive():
+                    if p.id not in a.hit_players and any(p.touches(col, row) for col, row in cells):
+                        if self._damage(p, self.settings.arrow_damage, f"{p.name} got hit by an arrow"):
+                            a.hit_players.add(p.id)
+                            self.sad = SAD_SECONDS
+            if not a.homing:
+                a.x, a.y = new_x, new_y
+            if a.homing or not a.off_screen:
+                kept.append(a)
+        self.arrows = kept
+
+    def _curve_into_mouth(self, a: Arrow, dt: float) -> bool:
+        """Move a caught arrow toward the mouth; True once swallowed."""
+        mouth_x, mouth_y = self.mouth
+        to_x, to_y = mouth_x - a.x, mouth_y - a.y
+        distance = math.hypot(to_x, to_y)
+        step = a.speed * dt
+        if distance <= max(step, 0.5):
+            self.gulp = GULP_SECONDS
+            return True
+        a.x += to_x / distance * step
+        a.y += to_y / distance * step
+        a.dx = (to_x > 0.5) - (to_x < -0.5)
+        a.dy = (to_y > 0.5) - (to_y < -0.5)
+        return False
+
+    def _eliminate(self, p: Player, text: str) -> None:
+        p.hp = 0
+        p.alive = False
+        p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+        p.dx = p.dy = 0
+        self._post(text)
+
+    def _damage(self, p: Player, amount: int, text: str) -> bool:
+        """All hazards, including future attacks, share this dash-immunity gate."""
+        if (self.phase != PLAYING or not p.alive or not p.connected or
+                amount <= 0 or p.dash_remaining > 0):
+            return False
+        p.hp = max(0, p.hp - amount)
+        p.hit_until = self.elapsed + 0.2
+        if p.hp == 0:
+            self._eliminate(p, f"{text} — out!")
+        else:
+            self._post(f"{text} — {p.hp}/{p.max_hp} HP")
+        return True
+
+    def _post(self, text: str) -> None:
+        self.feed = text
+        self.feed_timer = 2.5
+
+    def _closest_fly(self, origin: tuple[float, float] | None = None) -> Player | None:
+        # Terminal cells are about twice as tall as they are wide.
+        mouth_x, mouth_y = origin if origin is not None else self.mouth
+        def distance(p: Player) -> float:
+            cx, cy = p.center
+            return math.hypot(cx - mouth_x, (cy - mouth_y) * 2)
+        return min(self.alive(), key=distance, default=None)
+
+    def _tip_at(self, progress: float) -> tuple[int, int]:
+        sx, sy = self.tongue_spot
+        mouth_x, mouth_y = self.mouth
+        return (round(mouth_x + (sx - mouth_x) * progress),
+                round(mouth_y + (sy - mouth_y) * progress))
+
+    def _tongue_catch(self) -> None:
+        tx, ty = self.tongue_tip
+        mouth_x, mouth_y = self.mouth
+        steps = max(abs(tx - mouth_x), abs(ty - mouth_y), 1)
+        cells = {(round(mouth_x + (tx - mouth_x) * i / steps),
+                  round(mouth_y + (ty - mouth_y) * i / steps))
+                 for i in range(steps + 1)}
+        cells |= {(tx + cx, ty + cy) for cx, cy in TONGUE_SPLASH}
+        for p in self.alive():
+            if p.id not in self.tongue_hit_players and any(p.touches(c, r) for c, r in cells):
+                if self._damage(p, self.settings.tongue_damage, f"Тимур's tongue caught {p.name}"):
+                    self.tongue_hit_players.add(p.id)
+
+    def _tongue_wait(self) -> float:
+        if self.turnstiles_active:
+            return self.settings.turnstile_tongue_cooldown
+        return self.rng.uniform(self.settings.tongue_cooldown_min, self.settings.tongue_cooldown_max)
+
+    def _tongue_prey(self) -> Player | None:
+        p = self.players.get(self.tongue_target) if self.tongue_target else None
+        return p if p is not None and p.alive else None
+
+    def _chase_prey(self, dt: float) -> None:
+        prey = self._tongue_prey()
+        if prey is None:
+            return
+        self.tongue_pos = chase_point(self.tongue_pos, prey.center, self.settings.tongue_chase_speed, dt)
+        self.tongue_tip = (round(self.tongue_pos[0]), round(self.tongue_pos[1]))
+
+    def _update_tongue(self, dt: float) -> None:
+        self.tongue_timer -= dt
+        if self.tongue_state == "idle":
+            if self.tongue_timer <= 0:
+                target = self._closest_fly()
+                if target is not None:
+                    self.tongue_hit_players.clear()
+                    self.tongue_target = target.id
+                    self.tongue_spot = target.center
+                    self.tongue_state = "warn"
+                    self.tongue_timer = TONGUE_WARN
+        elif self.tongue_state == "warn":
+            prey = self._tongue_prey()
+            if prey is None:                # target died: pick the next closest
+                prey = self._closest_fly()
+                self.tongue_target = prey.id if prey else None
+            if prey is not None and self.tongue_timer > TONGUE_LOCK:
+                self.tongue_spot = prey.center
+            if self.tongue_timer <= 0:
+                self.tongue_state = "extend"
+                self.tongue_timer = TONGUE_EXTEND
+        elif self.tongue_state == "extend":
+            progress = min(1.0, 1 - self.tongue_timer / TONGUE_EXTEND)
+            self.tongue_tip = self._tip_at(progress)
+            self._tongue_catch()
+            if self.tongue_timer <= 0:
+                self.tongue_state = "hold"
+                self.tongue_timer = TONGUE_HOLD
+                self.tongue_tip = self.tongue_spot
+                self.tongue_pos = (float(self.tongue_spot[0]), float(self.tongue_spot[1]))
+        elif self.tongue_state == "hold":
+            self._chase_prey(dt)
+            self._tongue_catch()
+            if self.tongue_timer <= 0:
+                self.tongue_state = "retract"
+                self.tongue_timer = TONGUE_RETRACT
+                self.tongue_spot = self.tongue_tip
+        elif self.tongue_state == "retract":
+            self.tongue_tip = self._tip_at(max(0.0, self.tongue_timer / TONGUE_RETRACT))
+            if self.tongue_timer <= 0:
+                self.tongue_state = "idle"
+                self.tongue_target = None
+                self.tongue_tip = self.mouth
+                self.tongue_timer = self._tongue_wait()
+
+    # ---- output ------------------------------------------------------
+
+    def man_face(self) -> str:
+        if self.scene == "turnstile_absorb":
+            return "open" if int(self.timer * 8) % 2 else "warn"
+        if self.gulp > 0:
+            return "open"
+        if (self.bruno_active and not self.final_phase) or self.scene:
+            return "warn" if self.scene in ("bruno_outro", "turnstile_intro") else "smile"
+        if self.tongue_state in ("extend", "hold", "retract"):
+            return "tongue"
+        if self.tongue_state == "warn":
+            return "warn"
+        if self.sad > 0:
+            return "sad"
+        if self.gulp > 0 or any(a.approaching_man(self.man_x, self.man_y)
+                                for a in self.arrows):
+            return "open"
+        return "smile"
+
+    def snapshot(self) -> dict:
+        target = self.players.get(self.tongue_target) if self.tongue_target else None
+        laser_target = self._bruno_laser_prey()
+        return {
+            "t": "state",
+            "phase": self.phase,
+            "timer": round(max(0.0, self.timer), 2),
+            "round": self.round,
+            "music": {"playing": self.phase in (COUNTDOWN, PLAYING, CUTSCENE),
+                      "position": round(self.music_elapsed, 3), "seed": self.music_seed},
+            "scene": self.scene,
+            "turnstiles_active": self.turnstiles_active,
+            "final_phase": self.final_phase,
+            "turnstiles": [[math.floor(gate.x), math.floor(gate.y), gate.angle] for gate in self.turnstiles],
+            "settings": asdict(self.settings),
+            "boss": {"hp": self.boss_hp, "max_hp": self.settings.boss_hp,
+                     "hit": self.boss_hit > 0,
+                     "x": self.man_x, "y": self.man_y,
+                     "moving": self.man_moving, "step": int(self.walk_distance / 2) % 2,
+                     "writing": (self.bruno_active and not self.final_phase) or self.scene == "bruno_intro",
+                     "absorbing": self.scene == "turnstile_absorb",
+                     "mouth": self.mouth},
+            "bruno": {"active": self.bruno_active, "hp": self.bruno_hp,
+                      "max_hp": self.settings.bruno_hp, "hit": self.bruno_hit > 0,
+                      "x": self.bruno_x, "y": self.bruno_y,
+                      "w": BRUNO_W, "h": BRUNO_H,
+                      "laser": {
+                          "active": self.bruno_active and self.bruno_laser_firing,
+                          "warning": self.bruno_active and self.bruno_laser_warning > 0,
+                          "locked": 0 < self.bruno_laser_warning <= TONGUE_LOCK + 1e-9,
+                          "name": laser_target.name if laser_target else "",
+                          "target_id": laser_target.id if laser_target else None,
+                          "progress": self.bruno_laser_elapsed / self.settings.bruno_laser_duration,
+                          "cooldown": round(self.bruno_laser_cooldown, 3),
+                          "eyes": [(self.bruno_x + dx, self.bruno_y + dy) for dx, dy in BRUNO_EYES],
+                          "ends": [laser_endpoint((self.bruno_x + dx, self.bruno_y + dy), self.bruno_laser_aim)
+                                   for dx, dy in BRUNO_EYES],
+                          "target": self.bruno_laser_aim,
+                      }},
+            "host": self.host_id,
+            "message": self.message,
+            "feed": self.feed,
+            "face": self.man_face(),
+            "players": [{
+                "id": p.id, "name": p.name, "color": p.color,
+                "x": math.floor(p.x * 10) / 10, "y": math.floor(p.y * 10) / 10,
+                "alive": p.alive, "connected": p.connected,
+                "hp": p.hp, "max_hp": p.max_hp, "hit": self.elapsed < p.hit_until,
+                "stamina": round(p.stamina, 3), "max_stamina": p.max_stamina,
+                "dashing": p.dash_remaining > 0,
+                "dash_remaining": round(p.dash_remaining, 4),
+                "dash_vx": p.dash_vx, "dash_vy": p.dash_vy,
+            } for p in self.players.values()],
+            "arrows": [[math.floor(a.x), math.floor(a.y),
+                        DIRECTIONS.index((a.dx, a.dy)) if (a.dx, a.dy) in DIRECTIONS else 0]
+                       for a in self.arrows],
+            "balls": [[round(b.x, 2), round(b.y, 2), b.color] for b in self.balls],
+            "tongue": {
+                "state": self.tongue_state,
+                "locked": self.tongue_state == "warn" and self.tongue_timer <= TONGUE_LOCK,
+                "spot": self.tongue_spot,
+                "tip": self.tongue_tip,
+                "name": target.name if target else "",
+            },
+        }
