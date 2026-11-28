@@ -10,6 +10,7 @@ import game as g
 
 def fighting():
     game = g.Game(random.Random(3))
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("Host")
     guest = game.add_player("Guest")
     game.update_settings(host.id, {"player_hp": 1})

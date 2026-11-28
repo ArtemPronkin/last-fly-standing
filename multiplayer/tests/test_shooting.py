@@ -13,6 +13,7 @@ from app import ROOMS, app
 
 def fighting():
     game = g.Game(random.Random(12))
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("Host")
     assert game.start(host.id)
     game.tick(g.COUNTDOWN_SECONDS)

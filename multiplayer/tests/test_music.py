@@ -18,6 +18,7 @@ def music_state(game):
 
 def room():
     game = g.Game(random.Random(3))
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("Host")
     guest = game.add_player("Guest")
     return game, host, guest

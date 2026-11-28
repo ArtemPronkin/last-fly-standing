@@ -15,6 +15,7 @@ from app import ROOMS, app, clean_name  # noqa: E402
 
 def started(n=2):
     game = g.Game(random.Random(1))
+    game.settings = g.RoomSettings(boss_type="timur")
     game.man_speed = 0.0  # Isolate existing projectile and tongue tests from walking.
     players = [game.add_player(f"P{i}") for i in range(n)]
     # Geometry and match-flow regressions retain their original one-hit rules.
@@ -30,6 +31,7 @@ def started(n=2):
 
 def test_only_host_starts():
     game = g.Game()
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("A")
     other = game.add_player("B")
     assert not game.start(other.id)
@@ -38,6 +40,7 @@ def test_only_host_starts():
 
 def test_room_accepts_more_than_six_players_with_unique_names_and_colors():
     game = g.Game()
+    game.settings = g.RoomSettings(boss_type="timur")
     players = [game.add_player("LongNickname") for _ in range(30)]
     assert len({p.name for p in players}) == 30
     assert all(len(p.name) <= 12 for p in players)
@@ -49,6 +52,7 @@ def test_room_accepts_more_than_six_players_with_unique_names_and_colors():
 @pytest.mark.parametrize("n", [1, 2, 3, 6, 7, 30])
 def test_players_spawn_evenly_on_both_sides_of_centered_man(n):
     game = g.Game()
+    game.settings = g.RoomSettings(boss_type="timur")
     players = [game.add_player(f"P{i}") for i in range(n)]
     assert game.start(players[0].id)
     left = [p for p in players if p.x + g.FLY_W <= g.MAN_X]
@@ -329,6 +333,7 @@ def test_arrows_ramp_smoothly_over_two_minutes_and_stop_at_double_difficulty():
     speeds, gaps = [], []
     for elapsed in [0, 1, 30, 60, 90, 119, 120, 600, 10000]:
         game = g.Game(random.Random(7))
+        game.settings = g.RoomSettings(boss_type="timur")
         game.elapsed = elapsed
         game.spawn_timer = 0
         game._spawn_arrows(0)
@@ -401,6 +406,7 @@ def test_disconnect_loses_round_then_rejoins_next_round():
 
 def test_refresh_during_countdown_keeps_the_match():
     game = g.Game(random.Random(1))
+    game.settings = g.RoomSettings(boss_type="timur")
     a, b = game.add_player("A"), game.add_player("B")
     assert game.start(a.id)
     game.disconnect(b.id)
@@ -421,6 +427,7 @@ def test_refresh_during_countdown_keeps_the_match():
 
 def test_host_moves_when_host_leaves():
     game = g.Game()
+    game.settings = g.RoomSettings(boss_type="timur")
     a, b = game.add_player("A"), game.add_player("B")
     game.disconnect(a.id)
     assert game.host_id == b.id and a.id not in game.players
@@ -571,7 +578,7 @@ def test_three_hundred_hits_win_and_rematch_resets_health_projectiles_and_cooldo
         if game.phase == g.MATCH_OVER:
             break
     assert game.boss_hp == 0 and game.phase == g.MATCH_OVER
-    assert game.message == "Victory! Тимур defeated!"
+    assert game.message == "Victory! Тимур и Bruno defeated!"
     assert not game.attack(player.id, g.W / 2, g.H / 2) and not game.balls and not game.arrows
     assert game.snapshot()["boss"]["hp"] == 0
     assert game.start(player.id)

@@ -99,7 +99,8 @@ curl -fsS https://game.example.com/healthz
 ## Что должно попасть в сборку
 
 `Dockerfile`, `.dockerignore`, `compose.yaml`, `Caddyfile`, `requirements.txt`,
-`app.py`, `game.py`, `music.py`, `static/`. Музыка в образ не копируется.
+`app.py`, `game.py`, `encounters.py`, `music.py`, `zhukov.py`,
+`java-core-questions.txt`, `static/`. Музыка в образ не копируется.
 Не загружай весь корень с окружениями, кешами, секретами и тестовыми артефактами.
 Спецификации не требуются контейнеру для запуска.
 

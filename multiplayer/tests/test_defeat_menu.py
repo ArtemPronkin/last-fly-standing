@@ -11,6 +11,7 @@ from app import ROOMS, app
 
 def defeated():
     game = g.Game(random.Random(4))
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("Host")
     guest = game.add_player("Guest")
     game.start(host.id)

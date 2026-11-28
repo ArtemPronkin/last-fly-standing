@@ -10,6 +10,7 @@ import game as g
 
 def fighting(boss_hp=10, bruno_hp=3):
     game = g.Game(random.Random(7))
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("Host")
     guest = game.add_player("Guest")
     assert game.update_settings(host.id, {"boss_hp": boss_hp, "bruno_hp": bruno_hp}) is None

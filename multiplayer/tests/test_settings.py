@@ -22,7 +22,7 @@ ZHUKOV_DEFAULTS = {
     "zhukov_question_damage": 1, "zhukov_ricochet_multiplier": 4, "zhukov_keyboard_damage": 1,
 }
 DEFAULTS = ZHUKOV_DEFAULTS | {
-    "boss_type": "timur",
+    "boss_type": "waves",
     "mentor_hp": 300,
     "mentor_beam_thickness": 2,
     "mentor_beam_duration": 5,
@@ -107,7 +107,7 @@ def room():
 def fighting(settings):
     game, host = room()
     game.man_speed = 0
-    assert game.update_settings(host.id, settings) is None
+    assert game.update_settings(host.id, {"boss_type": "timur"} | settings) is None
     assert game.start(host.id)
     game.tick(g.COUNTDOWN_SECONDS + g.TICK)
     assert game.phase == g.PLAYING
@@ -279,7 +279,7 @@ def test_boss_health_scales_once_at_start_without_changing_base_settings(players
     game, host = room()
     for i in range(players - 1):
         game.add_player(f"Guest{i}")
-    assert game.update_settings(host.id, {"boss_hp": base_hp, "bruno_hp": base_hp}) is None
+    assert game.update_settings(host.id, {"boss_type": "timur", "boss_hp": base_hp, "bruno_hp": base_hp}) is None
     assert game.start(host.id)
     state = game.snapshot()
     for key in ("boss", "bruno"):
@@ -290,7 +290,7 @@ def test_boss_health_scales_once_at_start_without_changing_base_settings(players
 def test_boss_health_stays_fixed_through_joins_disconnects_deaths_and_final_revival():
     game, host = room()
     guest = game.add_player("Guest")
-    assert game.update_settings(host.id, {"boss_hp": 300, "bruno_hp": 150}) is None
+    assert game.update_settings(host.id, {"boss_type": "timur", "boss_hp": 300, "bruno_hp": 150}) is None
     assert game.start(host.id)
     late = game.add_player("During countdown")
     game.tick(g.COUNTDOWN_SECONDS)
@@ -315,7 +315,7 @@ def test_boss_health_stays_fixed_through_joins_disconnects_deaths_and_final_revi
     game._eliminate(host, "down")
     game._resolve_round()
     assert game.phase == g.ROUND_OVER
-    assert game.update_settings(host.id, {"boss_hp": 200, "bruno_hp": 100}) is None
+    assert game.update_settings(host.id, {"boss_type": "timur", "boss_hp": 200, "bruno_hp": 100}) is None
     assert game.start(host.id)
     assert len(game.connected()) == 4 and guest.id not in game.players
     assert (game.boss_hp, game.bruno_hp) == (800, 400)
@@ -326,7 +326,7 @@ def test_bruno_summon_threshold_uses_scaled_health(players):
     game, host = room()
     for i in range(players - 1):
         game.add_player(f"Guest{i}")
-    assert game.update_settings(host.id, {"boss_hp": 3}) is None
+    assert game.update_settings(host.id, {"boss_type": "timur", "boss_hp": 3}) is None
     assert game.start(host.id)
     game.tick(g.COUNTDOWN_SECONDS)
     game.boss_hp = game.boss_max_hp // 2 + 1

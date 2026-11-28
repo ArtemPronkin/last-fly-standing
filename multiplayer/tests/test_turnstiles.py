@@ -14,6 +14,7 @@ import game as g
 
 def fighting(settings=None):
     game = g.Game(random.Random(11))
+    game.settings = g.RoomSettings(boss_type="timur")
     host, guest = game.add_player("Host"), game.add_player("Guest")
     assert game.update_settings(host.id, {"player_hp": 5} | (settings or {})) is None
     assert game.start(host.id)

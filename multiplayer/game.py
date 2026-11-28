@@ -7,6 +7,7 @@ import random
 import secrets
 from dataclasses import asdict, dataclass, field, replace
 from itertools import count
+from encounters import Encounter, TimurEncounter, MentorEncounter, ZhukovEncounter, WaveRotation
 from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
                     TERMINATOR_ART, QUESTIONS, TheoryQuestion, FlyingKeyboard,
                     glyph_cells, BOOK_WINDUP, BOOK_SWING, DRINK_SECONDS, RETURN_SECONDS, DEATH_SECONDS)
@@ -126,9 +127,17 @@ LOBBY, COUNTDOWN, PLAYING, ROUND_OVER, MATCH_OVER = (
 CUTSCENE = "cutscene"
 
 
+# Single source of encounter IDs, labels, geometry, health and lifecycle hooks.
+ENCOUNTERS = {
+    "timur": TimurEncounter("Тимур и Bruno", (MAN_W, MAN_H), "boss_hp", "_tick_timur"),
+    "mentor": MentorEncounter("IT MENTOR", (MENTOR_W, MENTOR_H), "mentor_hp", "_tick_mentor"),
+    "zhukov": ZhukovEncounter("Кирилл Жуков", (ZHUKOV_W, ZHUKOV_H), "zhukov_hp", "_tick_zhukov", finish_without_players=True),
+}
+
+
 @dataclass(frozen=True)
 class RoomSettings:
-    boss_type: str = "timur"
+    boss_type: str = "waves"
     zhukov_hp: int = 300
     zhukov_speed: float = 18.0
     zhukov_book_radius: float = 24.0
@@ -228,7 +237,7 @@ class RoomSettings:
         cleaned = {}
         for key, value in values.items():
             if key == "boss_type":
-                if value not in ("timur", "mentor", "zhukov"):
+                if not isinstance(value, str) or value not in ("waves", *ENCOUNTERS):
                     raise ValueError("Unknown boss")
                 cleaned[key] = value
                 continue
@@ -469,6 +478,9 @@ class Game:
         self.phase = LOBBY
         self.timer = 0.0
         self.round = 0
+        self.wave = 0
+        self.waves_cleared = 0
+        self.rotation = WaveRotation()
         self.message = ""
         self.feed = ""
         self.feed_timer = 0.0
@@ -476,8 +488,9 @@ class Game:
         self.settings = RoomSettings()
         self._clear_arena()
 
-    def _clear_arena(self) -> None:
-        self.boss_type = self.settings.boss_type
+    def _clear_arena(self, boss_type: str | None = None, *, reset_music: bool = True) -> None:
+        self.boss_type = boss_type or (next(iter(ENCOUNTERS)) if self.settings.boss_type == "waves"
+                                       else self.settings.boss_type)
         self.questions: list[TheoryQuestion] = []
         self.flying_keyboards: list[FlyingKeyboard] = []
         self.zhukov_state = "preparation"
@@ -527,8 +540,9 @@ class Game:
         self.man_moving = False
         self.walk_distance = 0.0
         self.elapsed = 0.0
-        self.music_elapsed = 0.0
-        self.music_seed = secrets.token_hex(8)
+        if reset_music:
+            self.music_elapsed = 0.0
+            self.music_seed = secrets.token_hex(8)
         self.spawn_timer = 0.4
         self.gulp = 0.0
         self.sad = 0.0
@@ -539,20 +553,21 @@ class Game:
         self.tongue_pos = (float(MOUTH_X), float(MOUTH_Y))
         self.tongue_target: int | None = None
         self.tongue_hit_players: set[int] = set()
+        self.encounter.reset(self)
 
     # ---- players -----------------------------------------------------
 
     @property
+    def encounter(self) -> Encounter:
+        return ENCOUNTERS[self.boss_type]
+
+    @property
     def boss_size(self) -> tuple[int, int]:
-        if self.boss_type == "zhukov":
-            return ZHUKOV_W, ZHUKOV_H
-        return (MENTOR_W, MENTOR_H) if self.boss_type == "mentor" else (MAN_W, MAN_H)
+        return self.encounter.size
 
     @property
     def base_boss_hp(self) -> int:
-        if self.boss_type == "zhukov":
-            return self.settings.zhukov_hp
-        return self.settings.mentor_hp if self.boss_type == "mentor" else self.settings.boss_hp
+        return getattr(self.settings, self.encounter.hp_setting)
 
     @property
     def mouth(self) -> tuple[int, int]:
@@ -661,7 +676,7 @@ class Game:
         except ValueError:
             return "invalid"
         self.settings = settings
-        if self.phase in (LOBBY, ROUND_OVER):
+        if self.phase == LOBBY:
             if self.boss_type != settings.boss_type:
                 self._clear_arena()
             self.boss_hp = self.boss_max_hp = self.base_boss_hp
@@ -670,9 +685,8 @@ class Game:
                 p.max_hp = settings.player_hp
                 p.max_stamina = settings.stamina_max
                 p.stamina = min(p.stamina, p.max_stamina)
-                if self.phase == LOBBY:
-                    p.hp = p.max_hp
-                    p.stamina = p.max_stamina
+                p.hp = p.max_hp
+                p.stamina = p.max_stamina
         return None
 
     def start(self, pid: int) -> bool:
@@ -689,9 +703,17 @@ class Game:
 
     def _begin_round(self) -> None:
         self.round += 1
-        self._clear_arena()
+        self.wave = self.waves_cleared = 0
+        self.rotation = WaveRotation()
+        self._begin_wave(new_match=True)
+
+    def _begin_wave(self, *, new_match: bool = False) -> None:
+        self.wave += 1
+        boss_type = (self.rotation.next(self.rng, ENCOUNTERS) if self.settings.boss_type == "waves"
+                     else self.settings.boss_type)
+        self._clear_arena(boss_type, reset_music=new_match)
         racers = self.connected()
-        # Freeze boss health for this attempt, including both final-phase revivals.
+        # Freeze health for this wave, including both final-phase revivals.
         self.boss_hp = self.boss_max_hp = self.base_boss_hp * len(racers)
         self.bruno_hp = self.bruno_max_hp = self.settings.bruno_hp * len(racers)
         for p in self.players.values():
@@ -724,7 +746,8 @@ class Game:
     def _to_lobby(self, message: str) -> None:
         self.phase = LOBBY
         self.message = message
-        self.round = 0
+        self.round = self.wave = self.waves_cleared = 0
+        self.rotation = WaveRotation()
         self._clear_arena()
         for p in [p for p in self.players.values() if not p.connected]:
             del self.players[p.id]
@@ -740,35 +763,46 @@ class Game:
             self.host_id = next(iter(self.players), None)
 
     def _resolve_round(self) -> None:
-        if self.boss_type == "zhukov" and self.boss_hp <= 0:
-            if not self.zhukov_dead:
-                self.zhukov_dead = True
-                self._stop_zhukov_attacks()
-                self._begin_scene("zhukov_death")
+        if self.phase not in (PLAYING, COUNTDOWN, CUTSCENE):
             return
-        if self.boss_hp <= 0 and self.turnstiles_active and not self.final_phase and self.alive():
-            self._begin_absorption()
-            return
-        if self.boss_hp <= 0 and self.scene != "turnstile_absorb" and not self.bruno_active:
-            self.phase = MATCH_OVER
-            self.message = "Victory! IT MENTOR defeated!" if self.boss_type == "mentor" else "Victory! Тимур defeated!"
-            self.timer = 0.0
-            self.tongue_state = "idle"
-            self.man_moving = False
-            self.arrows.clear()
-            self.turnstiles.clear()
-            self.absorption_origins.clear()
-            self.balls.clear()
-            self._stop_mentor_attacks()
-            self.bruno_laser_firing = False
-            self.bruno_laser_warning = 0.0
-            self.bruno_laser_target = None
-            for p in self.players.values():
-                p.dx = p.dy = 0
-                p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+        if self.boss_hp <= 0:
+            if self.encounter.pending_defeat(self):
+                if not self.alive() and not self.encounter.finish_without_players:
+                    self._end_defeat()
+                return
+            self._finish_encounter()
             return
         if self.alive():
             return
+        self._end_defeat()
+
+    def _finish_encounter(self) -> None:
+        self.waves_cleared += 1
+        if self.settings.boss_type == "waves" and self.connected():
+            self._begin_wave()
+            return
+        if self.settings.boss_type == "waves":
+            self._end_defeat()
+            return
+        self.phase = MATCH_OVER
+        self.scene = ""
+        self.message = f"Victory! {self.encounter.name} defeated!"
+        self.timer = 0.0
+        self.tongue_state = "idle"
+        self.man_moving = False
+        self.arrows.clear()
+        self.turnstiles.clear()
+        self.absorption_origins.clear()
+        self.balls.clear()
+        self._stop_mentor_attacks()
+        self.bruno_laser_firing = False
+        self.bruno_laser_warning = 0.0
+        self.bruno_laser_target = None
+        for p in self.players.values():
+            p.dx = p.dy = 0
+            p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+
+    def _end_defeat(self) -> None:
         self.message = "All flies are down!"
         self.scene = ""
         self.phase = ROUND_OVER
@@ -1016,14 +1050,7 @@ class Game:
             stun_boundary = min((p.stunned_until - self.elapsed for p in self.alive()
                                  if p.stunned_until > self.elapsed + 1e-9), default=step)
             step = min(step, stun_boundary)
-            if self.boss_type == "zhukov":
-                step = min(step, TICK, max(1e-9, self.zhukov_stage_timer),
-                           max(1e-9, self.zhukov_question_timer))
-                if self.zhukov_book_timer > 1e-9:
-                    step = min(step, self.zhukov_book_timer)
-            if self.boss_type == "mentor":
-                self._prepare_mentor_attacks()
-                step = min(step, TICK, self.mentor_beam_timer, self.mentor_torpedo_timer)
+            step = self.encounter.step_limit(self, step)
             if self.bruno_active:
                 step = self._bruno_step_limit(min(step, TICK))
             self._tick(step)
@@ -1040,8 +1067,7 @@ class Game:
 
     def _tick(self, dt: float) -> None:
         if self.phase == CUTSCENE:
-            if self.scene.startswith("zhukov_"):
-                self._tick_zhukov_scene(dt)
+            if self.encounter.tick_scene(self, dt):
                 return
             if not self.alive():
                 self._resolve_round()
@@ -1080,46 +1106,43 @@ class Game:
                 self._resolve_round()
                 return
             self.timer -= dt
-            if self.timer <= 0:
+            if self.timer <= 1e-9:
                 self.phase = PLAYING
         elif self.phase == PLAYING:
             self.elapsed += dt
             self.sad = max(0.0, self.sad - dt)
             self.gulp = max(0.0, self.gulp - dt)
             self.boss_hit = max(0.0, self.boss_hit - dt)
-            if self.boss_type == "zhukov":
-                self._tick_zhukov(dt)
-                return
-            if self.boss_type == "mentor":
-                self._tick_mentor(dt)
-                return
-            self.bruno_hit = max(0.0, self.bruno_hit - dt)
-            laser_sweep = None
-            previous = {p.id: (p.x, p.y) for p in self.alive()}
-            previous_bosses = ((self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
-            if not self.bruno_active or self.final_phase:
-                self._move_man(dt)
-            self._move_flies(dt)
-            if self.bruno_active:
-                laser_sweep = self._update_bruno(dt)
-            self._move_balls(dt, previous_bosses)
-            if self.phase == CUTSCENE:
-                return
-            if self.boss_hp <= 0:
-                self._resolve_round()
-                if self.phase != PLAYING:
-                    return
-            if self.turnstiles_active:
-                self._spawn_turnstiles(dt)
-                self._move_turnstiles(dt, previous)
-            else:
-                self._spawn_arrows(dt)
-                self._move_arrows(dt)
-            if laser_sweep is not None:
-                self._damage_bruno_lasers(laser_sweep, previous)
-            if self.boss_hp > 0 and (not self.bruno_active or self.final_phase):
-                self._update_tongue(dt)
+            self.encounter.tick(self, dt)
+
+    def _tick_timur(self, dt: float) -> None:
+        self.bruno_hit = max(0.0, self.bruno_hit - dt)
+        laser_sweep = None
+        previous = {p.id: (p.x, p.y) for p in self.alive()}
+        previous_bosses = ((self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
+        if not self.bruno_active or self.final_phase:
+            self._move_man(dt)
+        self._move_flies(dt)
+        if self.bruno_active:
+            laser_sweep = self._update_bruno(dt)
+        self._move_balls(dt, previous_bosses)
+        if self.phase != PLAYING:
+            return
+        if self.boss_hp <= 0:
             self._resolve_round()
+            if self.phase != PLAYING:
+                return
+        if self.turnstiles_active:
+            self._spawn_turnstiles(dt)
+            self._move_turnstiles(dt, previous)
+        else:
+            self._spawn_arrows(dt)
+            self._move_arrows(dt)
+        if laser_sweep is not None:
+            self._damage_bruno_lasers(laser_sweep, previous)
+        if self.boss_hp > 0 and (not self.bruno_active or self.final_phase):
+            self._update_tongue(dt)
+        self._resolve_round()
 
     # ---- Kirill Zhukov -----------------------------------------------
 
@@ -1146,8 +1169,7 @@ class Game:
         if self.timer > 1e-9:
             return
         if scene == "zhukov_death":
-            self.phase, self.scene = MATCH_OVER, ""
-            self.message = "Victory! Кирилл Жуков defeated!"
+            self._finish_encounter()
             return
         self.zhukov_state = "interview" if scene == "zhukov_drink" else "preparation"
         self.zhukov_book_cooldown = 0.0
@@ -1497,8 +1519,9 @@ class Game:
                 self._eat_at_mouth(p)
 
     def _eat_at_mouth(self, p: Player) -> None:
-        if self.boss_type in ("mentor", "zhukov"):
-            return
+        self.encounter.contact(self, p)
+
+    def _timur_mouth_contact(self, p: Player) -> None:
         mouth_x, mouth_y = self.mouth
         touching = p.alive and any(p.touches(mouth_x + dx, mouth_y + dy)
                                    for dx, dy in MOUTH_CELLS)
@@ -1551,7 +1574,7 @@ class Game:
             # Relative segments also catch bosses crossing the shot between frames.
             hits = []
             for name, active, previous, current, shape in (
-                ("timur", self.boss_hp > 0, previous_man, (self.man_x, self.man_y), man_shape),
+                ("boss", self.boss_hp > 0, previous_man, (self.man_x, self.man_y), man_shape),
                 ("bruno", self.bruno_active, previous_bruno, (self.bruno_x, self.bruno_y), bruno_shape),
             ):
                 if active:
@@ -1575,15 +1598,8 @@ class Game:
                 elif not self.bruno_active or self.final_phase:
                     self.boss_hp = max(0, self.boss_hp - 1)
                     self.boss_hit = 0.12
-                    if self.boss_type == "mentor":
-                        self._mentor_health_bursts()
-                    elif self.boss_type == "zhukov":
-                        if self.boss_hp <= 0:
-                            self._resolve_round()
-                            return
-                    elif not self.final_phase and not self.bruno_summoned and 0 < self.boss_hp <= self.boss_max_hp / 2:
-                        self.bruno_summoned = True
-                        self._begin_scene("bruno_intro")
+                    self.encounter.on_hit(self)
+                    if self.phase != PLAYING:
                         return
             elif 0 <= new_x < W and 0 <= new_y < H:
                 ball.x, ball.y = new_x, new_y
@@ -1884,6 +1900,9 @@ class Game:
             "phase": self.phase,
             "timer": round(max(0.0, self.timer), 2),
             "round": self.round,
+            "wave": self.wave,
+            "waves_cleared": self.waves_cleared,
+            "encounters": [{"id": key, "name": boss.name} for key, boss in ENCOUNTERS.items()],
             "music": {"playing": self.phase in (COUNTDOWN, PLAYING, CUTSCENE),
                       "position": round(self.music_elapsed, 3), "seed": self.music_seed},
             "scene": self.scene,
@@ -1892,7 +1911,7 @@ class Game:
             "turnstiles": [[math.floor(gate.x), math.floor(gate.y), gate.angle] for gate in self.turnstiles],
             "settings": asdict(self.settings),
             "boss": {"hp": self.boss_hp, "max_hp": self.boss_max_hp,
-                     "type": self.boss_type, "w": self.boss_size[0], "h": self.boss_size[1],
+                     "type": self.boss_type, "name": self.encounter.name, "w": self.boss_size[0], "h": self.boss_size[1],
                      "hit": self.boss_hit > 0,
                      "x": self.man_x, "y": self.man_y,
                      "moving": self.man_moving, "step": int(self.walk_distance / 2) % 2,

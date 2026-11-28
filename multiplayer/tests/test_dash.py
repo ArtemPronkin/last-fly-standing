@@ -13,6 +13,7 @@ from app import ROOMS, app
 
 def fighting(settings=None):
     game = g.Game(random.Random(10))
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("Host")
     guest = game.add_player("Guest")
     if settings:

@@ -11,6 +11,7 @@ import game as g
 
 def fighting(settings=None):
     game = g.Game(random.Random(17))
+    game.settings = g.RoomSettings(boss_type="timur")
     host, guest = game.add_player("Host"), game.add_player("Guest")
     assert game.update_settings(host.id, {"boss_hp": 20, "bruno_hp": 3, "player_hp": 10,
                                           "mouth_damage": 0} | (settings or {})) is None
@@ -207,6 +208,7 @@ def test_disconnect_during_final_scenes_ends_attempt_without_false_victory(scene
 @pytest.mark.parametrize("value", [True, "1", -1, 61, math.nan, math.inf])
 def test_invalid_tongue_cooldowns_are_rejected_atomically(key, value):
     game = g.Game()
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("Host")
     settings = game.settings
     assert game.update_settings(host.id, {key: value, "boss_hp": 100}) == "invalid"
@@ -215,6 +217,7 @@ def test_invalid_tongue_cooldowns_are_rejected_atomically(key, value):
 
 def test_fixed_tongue_cooldown_and_phase_specific_settings():
     game = g.Game()
+    game.settings = g.RoomSettings(boss_type="timur")
     host = game.add_player("Host")
     assert game.update_settings(host.id, {"tongue_cooldown": 2,
                                           "turnstile_tongue_cooldown": 0.1}) is None
