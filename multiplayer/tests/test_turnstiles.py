@@ -37,7 +37,7 @@ def test_timur_shouts_about_turnstiles_after_bruno_outro_and_keeps_game_paused(f
     frozen = game.man_x, game.man_y, host.x, host.y, game.elapsed
     for _ in range(30):
         game.set_input(host.id, 1, 0)
-        assert not game.attack(host.id) and not game.dash(host.id)
+        assert not game.attack(host.id, g.W / 2, g.H / 2) and not game.dash(host.id)
         game.tick()
     assert (game.man_x, game.man_y, host.x, host.y, game.elapsed) == frozen
     assert game.music_elapsed > music_position and game.snapshot()["music"]["playing"]

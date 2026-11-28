@@ -234,6 +234,28 @@ class Ball:
     color: int
 
 
+def segment_polygon_hit(x: float, y: float, end_x: float, end_y: float,
+                        vertices: tuple[tuple[float, float], ...]) -> float | None:
+    """First contact along a segment with a convex, counterclockwise polygon."""
+    enter, leave = 0.0, 1.0
+    for (ax, ay), (bx, by) in zip(vertices, vertices[1:] + vertices[:1]):
+        ex, ey = bx - ax, by - ay
+        offset = ex * (y - ay) - ey * (x - ax)
+        rate = ex * (end_y - y) - ey * (end_x - x)
+        if abs(rate) < 1e-12:
+            if offset < 0:
+                return None
+            continue
+        crossing = -offset / rate
+        if rate > 0:
+            enter = max(enter, crossing)
+        else:
+            leave = min(leave, crossing)
+        if enter > leave:
+            return None
+    return enter
+
+
 @dataclass
 class Arrow:
     x: float      # position of the arrow's tip
@@ -433,15 +455,20 @@ class Game:
         if p is not None and self.phase != CUTSCENE:
             p.dx, p.dy = dx, dy
 
-    def attack(self, pid: int) -> bool:
+    def attack(self, pid: int, target_x: object = None, target_y: object = None) -> bool:
         p = self.players.get(pid)
         if (self.phase != PLAYING or (self.boss_hp <= 0 and not self.bruno_active) or p is None or
                 not p.alive or not p.connected or self.elapsed + 1e-9 < p.next_attack_at):
             return False
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or
+               not 0 <= value <= limit
+               for value, limit in ((target_x, W), (target_y, H))):
+            return False
         x, y = p.center
-        target_x, target_y = self._shot_target()
         to_x, to_y = target_x - x, target_y - y
-        distance = math.hypot(to_x, to_y * 2) or 1.0
+        distance = math.hypot(to_x, to_y * 2)
+        if distance <= 1e-9:
+            return False
         self.balls.append(Ball(float(x), float(y), BALL_SPEED * to_x / distance,
                                BALL_SPEED * to_y / distance, p.color))
         p.next_attack_at = self.elapsed + self.settings.attack_cooldown
@@ -661,13 +688,8 @@ class Game:
         self.bruno_active = True
         self._begin_scene("final_intro")
 
-    def _shot_target(self) -> tuple[float, float]:
-        if self.bruno_active:
-            return self.bruno_x + BRUNO_W / 2, self.bruno_y + BRUNO_H / 2
-        return self.man_x + MAN_W / 2, self.man_y + MAN_H / 2
-
     def _bruno_contains(self, x: float, y: float) -> bool:
-        cx, cy = self._shot_target()
+        cx, cy = self.bruno_x + BRUNO_W / 2, self.bruno_y + BRUNO_H / 2
         dx, dy = abs(x - cx), abs(y - cy)
         return dy <= BRUNO_H / 2 and dx <= BRUNO_W / 2 - dy * BRUNO_W / (2 * BRUNO_H)
 
@@ -881,12 +903,13 @@ class Game:
             self.bruno_hit = max(0.0, self.bruno_hit - dt)
             laser_sweep = None
             previous = {p.id: (p.x, p.y) for p in self.alive()}
+            previous_bosses = ((self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
             if not self.bruno_active or self.final_phase:
                 self._move_man(dt)
             self._move_flies(dt)
             if self.bruno_active:
                 laser_sweep = self._update_bruno(dt)
-            self._move_balls(dt)
+            self._move_balls(dt, previous_bosses)
             if self.phase == CUTSCENE:
                 return
             if self.boss_hp <= 0:
@@ -957,27 +980,32 @@ class Game:
         self.man_moving = travelled > 1e-9
         self.tongue_tip = self.mouth
 
-    def _move_balls(self, dt: float) -> None:
+    def _move_balls(self, dt: float, previous_bosses=None) -> None:
+        previous_man, previous_bruno = previous_bosses or (
+            (self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
+        man_shape = ((0, 0), (MAN_W, 0), (MAN_W, MAN_H), (0, MAN_H))
+        bruno_shape = ((BRUNO_W / 4, 0), (3 * BRUNO_W / 4, 0),
+                       (BRUNO_W, BRUNO_H / 2), (3 * BRUNO_W / 4, BRUNO_H),
+                       (BRUNO_W / 4, BRUNO_H), (0, BRUNO_H / 2))
         kept: list[Ball] = []
         for ball in self.balls:
             if self.boss_hp <= 0 and not self.bruno_active:
                 break
-            # Keep auto-aim useful while the boss walks across the arena.
-            speed = math.hypot(ball.vx, ball.vy * 2)
-            target_x, target_y = self._shot_target()
-            to_x = target_x - ball.x
-            to_y = target_y - ball.y
-            distance = math.hypot(to_x, to_y * 2) or 1.0
-            ball.vx, ball.vy = speed * to_x / distance, speed * to_y / distance
             new_x, new_y = ball.x + ball.vx * dt, ball.y + ball.vy * dt
-            steps = max(1, math.ceil(max(abs(ball.vx), abs(ball.vy)) * dt))
-            contains = (self._bruno_contains if self.bruno_active else
-                        lambda x, y: Arrow.in_catch_zone(x, y, self.man_x, self.man_y))
-            hit = any(contains(ball.x + (new_x - ball.x) * i / steps,
-                               ball.y + (new_y - ball.y) * i / steps)
-                      for i in range(steps + 1))
-            if hit:
-                if self.bruno_active:
+            # Relative segments also catch bosses crossing the shot between frames.
+            hits = []
+            for name, active, previous, current, shape in (
+                ("timur", self.boss_hp > 0, previous_man, (self.man_x, self.man_y), man_shape),
+                ("bruno", self.bruno_active, previous_bruno, (self.bruno_x, self.bruno_y), bruno_shape),
+            ):
+                if active:
+                    hit = segment_polygon_hit(ball.x - previous[0], ball.y - previous[1],
+                                              new_x - current[0], new_y - current[1], shape)
+                    if hit is not None:
+                        hits.append((hit, name))
+            if hits:
+                target = min(hits)[1]
+                if target == "bruno":
                     self.bruno_hp = max(0, self.bruno_hp - 1)
                     self.bruno_hit = 0.12
                     if self.bruno_hp == 0:
@@ -988,7 +1016,7 @@ class Game:
                         self.bruno_laser_firing = False
                         self.bruno_laser_warning = 0.0
                         self.bruno_laser_target = None
-                else:
+                elif not self.bruno_active or self.final_phase:
                     self.boss_hp = max(0, self.boss_hp - 1)
                     self.boss_hit = 0.12
                     if not self.final_phase and not self.bruno_summoned and 0 < self.boss_hp <= self.boss_max_hp / 2:

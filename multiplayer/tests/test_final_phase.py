@@ -25,7 +25,8 @@ def fighting(settings=None):
 
 
 def hit_target(game, count):
-    x, y = game._shot_target()
+    x, y = ((game.bruno_x + g.BRUNO_W / 2, game.bruno_y + g.BRUNO_H / 2)
+            if game.bruno_active else (game.man_x + g.MAN_W / 2, game.man_y + g.MAN_H / 2))
     game.balls = [g.Ball(x, y, 1, 0, 0) for _ in range(count)]
     game.tick(0)
 
@@ -59,7 +60,7 @@ def test_zero_hp_interrupts_hits_and_freezes_players_but_not_existing_turnstiles
     for _ in range(30):
         for p in (host, guest):
             game.set_input(p.id, 1, -1)
-            assert not game.attack(p.id) and not game.dash(p.id)
+            assert not game.attack(p.id, g.W / 2, g.H / 2) and not game.dash(p.id)
             assert not game._damage(p, 10000, "immune while absorbing")
             assert p.dx == p.dy == p.dash_remaining == 0
         game.tick()
@@ -86,11 +87,11 @@ def test_absorption_heals_fully_then_summons_fresh_bruno_even_with_no_gates(with
     assert game.bruno_hp == game.bruno_max_hp and game.bruno_active
     assert not game.turnstiles and not game.absorption_origins
     assert not game.snapshot()["boss"]["writing"]
-    assert not game.attack(host.id) and not game.dash(guest.id)
+    assert not game.attack(host.id, g.W / 2, g.H / 2) and not game.dash(guest.id)
     game.tick(g.FINAL_INTRO_SECONDS)
     assert game.phase == g.PLAYING and game.final_phase and not game.scene
     assert game.tongue_timer == pytest.approx(3)
-    assert game.attack(host.id) and game.dash(guest.id)
+    assert game.attack(host.id, g.W / 2, g.H / 2) and game.dash(guest.id)
 
 
 def test_final_bosses_move_and_attack_together_with_arrows_but_no_turnstiles():
@@ -168,7 +169,6 @@ def test_final_bruno_death_keeps_timur_fight_running_then_final_victory_does_not
     hit_target(game, game.bruno_hp)
     assert game.phase == g.PLAYING and not game.bruno_active and not game.scene
     assert game.boss_hp == game.boss_max_hp and not game.bruno_laser_firing
-    assert game._shot_target() == (game.man_x + g.MAN_W / 2, game.man_y + g.MAN_H / 2)
     hit_target(game, game.boss_hp + 10)
     assert game.phase == g.MATCH_OVER and game.boss_hp == 0 and not game.balls
     assert not game.snapshot()["music"]["playing"]
@@ -182,7 +182,7 @@ def test_defeating_timur_first_still_requires_finishing_bruno():
     game.boss_hp = 0
     game._resolve_round()
     assert game.phase == g.PLAYING and game.bruno_active
-    assert game.attack(host.id)
+    assert game.attack(host.id, g.W / 2, g.H / 2)
     hit_target(game, game.bruno_hp)
     assert game.phase == g.MATCH_OVER
 

@@ -20,7 +20,8 @@ def fighting(boss_hp=10, bruno_hp=3):
 
 
 def hit_target(game, count=1):
-    x, y = game._shot_target()
+    x, y = ((game.bruno_x + g.BRUNO_W / 2, game.bruno_y + g.BRUNO_H / 2)
+            if game.bruno_active else (game.man_x + g.MAN_W / 2, game.man_y + g.MAN_H / 2))
     game.balls = [g.Ball(x, y, 1, 0, 0) for _ in range(count)]
     game.tick()
 
@@ -58,7 +59,7 @@ def test_cutscene_freezes_simulation_and_rejects_controls_for_every_player():
     for _ in range(60):
         for p in (host, guest):
             game.set_input(p.id, 1, -1)
-            assert not game.attack(p.id)
+            assert not game.attack(p.id, g.W / 2, g.H / 2)
             assert p.dx == p.dy == 0
         game.tick()
     assert game.phase == g.CUTSCENE
@@ -76,13 +77,13 @@ def test_bruno_moves_and_players_shoot_him_while_timur_is_frozen():
     assert game.bruno_y < g.H / 3
     boss_position = game.man_x, game.man_y
     x = game.bruno_x
-    host.x, host.y = 150, 48
+    host.x, host.y = 150, 14
     guest.x, guest.y = 5, 48
     game.set_input(guest.id, 1, 0)
     old_guest_x = guest.x
-    assert game.attack(host.id)
+    tx, ty = game.bruno_x + g.BRUNO_W / 2, game.bruno_y + g.BRUNO_H / 2
+    assert game.attack(host.id, tx, ty)
     ball = game.balls[0]
-    tx, ty = game._shot_target()
     assert ball.vx / ball.vy == pytest.approx((tx - ball.x) / (ty - ball.y))
     game.tick()
     assert game.bruno_x != x and guest.x > old_guest_x
@@ -100,7 +101,7 @@ def test_bruno_moves_and_players_shoot_him_while_timur_is_frozen():
 def test_bruno_hit_shape_matches_hexagon_and_bounces_inside_arena():
     game, _, _ = fighting()
     summon(game)
-    assert game._bruno_contains(*game._shot_target())
+    assert game._bruno_contains(game.bruno_x + g.BRUNO_W / 2, game.bruno_y + g.BRUNO_H / 2)
     assert not game._bruno_contains(game.bruno_x, game.bruno_y)
     game.bruno_x = g.W - g.BRUNO_W - 0.01
     game._move_bruno(g.TICK)
@@ -113,26 +114,27 @@ def test_bruno_hit_shape_matches_hexagon_and_bounces_inside_arena():
 def test_defeating_bruno_pauses_again_then_restores_boss_fight_until_victory():
     game, host, guest = fighting()
     summon(game)
-    # Even a projectile inside Timur must travel to Bruno, without hurting Timur.
+    # Writing Timur blocks the shot without taking damage.
     game.balls = [g.Ball(game.man_x + 10, game.man_y + 5, 1, 0, 0)]
     game.tick()
     assert game.boss_hp == 10 and game.bruno_hp == 6
+    assert not game.balls
     game.arrows = [g.Arrow(0, 0, 20)]
     hit_target(game, 10)
     assert game.phase == g.CUTSCENE and game.scene == "bruno_outro"
     assert game.message == g.BRUNO_OUTRO_TEXT
     assert game.bruno_hp == 0 and not game.bruno_active
     assert game.boss_hp == 10 and not game.balls and not game.arrows
-    assert not game.attack(host.id)
+    assert not game.attack(host.id, g.W / 2, g.H / 2)
     boss_position = game.man_x, game.man_y
     game.tick(g.BRUNO_OUTRO_SECONDS)
     assert game.phase == g.CUTSCENE and game.scene == "turnstile_intro"
-    assert game.message == g.TURNSTILE_INTRO_TEXT and not game.attack(host.id)
+    assert game.message == g.TURNSTILE_INTRO_TEXT and not game.attack(host.id, g.W / 2, g.H / 2)
     game.tick(g.TURNSTILE_INTRO_SECONDS)
     assert game.phase == g.PLAYING and not game.scene and not game.message
     assert game.turnstiles_active
     assert not game.snapshot()["boss"]["writing"]
-    assert game.attack(host.id)
+    assert game.attack(host.id, g.W / 2, g.H / 2)
     game.tick()
     assert (game.man_x, game.man_y) != boss_position
     hit_target(game, 20)

@@ -213,12 +213,12 @@ def test_player_speed_does_not_change_dash_distance_and_resumes_after_dash():
 @pytest.mark.parametrize("cooldown,ticks", [(0.2, 6), (1.5, 45)])
 def test_projectiles_use_room_cooldown(cooldown, ticks):
     game, host = fighting({"attack_cooldown": cooldown})
-    assert game.attack(host.id)
+    assert game.attack(host.id, g.W / 2, g.H / 2)
     for _ in range(ticks - 1):
         game.tick()
-    assert not game.attack(host.id)
+    assert not game.attack(host.id, g.W / 2, g.H / 2)
     game.tick()
-    assert game.attack(host.id)
+    assert game.attack(host.id, g.W / 2, g.H / 2)
 
 
 def test_room_health_applies_to_damage_and_survives_failed_attempts():
@@ -303,7 +303,7 @@ def test_bruno_summon_threshold_uses_scaled_health(players):
     assert game.start(host.id)
     game.tick(g.COUNTDOWN_SECONDS)
     game.boss_hp = game.boss_max_hp // 2 + 1
-    game.balls = [g.Ball(*game._shot_target(), 1, 0, host.color)]
+    game.balls = [g.Ball(game.man_x + g.MAN_W / 2, game.man_y + g.MAN_H / 2, 1, 0, host.color)]
     game.tick(0)
     assert game.phase == g.CUTSCENE and game.scene == "bruno_intro"
     assert game.boss_hp == (3 * players) // 2

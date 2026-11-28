@@ -380,7 +380,7 @@ def test_last_surviving_player_keeps_fighting_boss():
     game._eliminate(players[2], "x")
     game.tick()
     assert game.phase == g.PLAYING and players[0].alive and game.boss_hp > 0
-    assert game.attack(players[0].id)
+    assert game.attack(players[0].id, g.W / 2, g.H / 2)
 
 
 def test_disconnect_loses_round_then_rejoins_next_round():
@@ -487,30 +487,30 @@ def test_websocket_room_accepts_more_than_six_players():
 
 def test_attack_cooldown_is_half_a_second_and_spam_is_ignored():
     game, (player,) = started(1)
-    assert game.attack(player.id)
+    assert game.attack(player.id, g.W / 2, g.H / 2)
     for _ in range(100):
-        assert not game.attack(player.id)
+        assert not game.attack(player.id, g.W / 2, g.H / 2)
     assert len(game.balls) == 1 and game.boss_hp == 300
     for _ in range(14):
         game.tick()
-    assert not game.attack(player.id)
+    assert not game.attack(player.id, g.W / 2, g.H / 2)
     game.tick()
-    assert game.attack(player.id)
+    assert game.attack(player.id, g.W / 2, g.H / 2)
 
 
 def test_attack_cooldown_is_independent_for_each_player_and_survives_reconnect():
     game, (a, b) = started()
-    assert game.attack(a.id) and game.attack(b.id)
+    assert game.attack(a.id, g.W / 2, g.H / 2) and game.attack(b.id, g.W / 2, g.H / 2)
     assert len(game.balls) == 2
     assert game.reconnect(a.token) is a
-    assert not game.attack(a.id)
+    assert not game.attack(a.id, g.W / 2, g.H / 2)
 
 
 @pytest.mark.parametrize("phase", [g.LOBBY, g.COUNTDOWN, g.ROUND_OVER, g.MATCH_OVER])
 def test_attack_is_rejected_outside_combat(phase):
     game, (player,) = started(1)
     game.phase = phase
-    assert not game.attack(player.id)
+    assert not game.attack(player.id, g.W / 2, g.H / 2)
     assert not game.balls and game.boss_hp == 300
 
 
@@ -518,9 +518,9 @@ def test_dead_disconnected_and_unknown_players_cannot_attack():
     game, (a, b) = started()
     a.alive = False
     b.connected = False
-    assert not game.attack(a.id)
-    assert not game.attack(b.id)
-    assert not game.attack(99999)
+    assert not game.attack(a.id, g.W / 2, g.H / 2)
+    assert not game.attack(b.id, g.W / 2, g.H / 2)
+    assert not game.attack(99999, g.W / 2, g.H / 2)
     assert not game.balls
 
 
@@ -531,7 +531,7 @@ def test_dead_disconnected_and_unknown_players_cannot_attack():
 def test_ball_flies_toward_boss_from_every_side_and_deals_one_damage(start):
     game, (player,) = started(1)
     player.x, player.y = start
-    assert game.attack(player.id)
+    assert game.attack(player.id, g.W / 2, g.H / 2)
     ball = game.balls[0]
     x, y = ball.x, ball.y
     distance_before = math.hypot(x - (g.MAN_X + g.MAN_W / 2),
@@ -563,7 +563,7 @@ def test_three_hundred_hits_win_and_rematch_resets_health_projectiles_and_cooldo
     game, (player,) = started(1)
     game.bruno_summoned = True  # This test isolates the final boss's HP and rematch.
     for _ in range(300):
-        assert game.attack(player.id)
+        assert game.attack(player.id, g.W / 2, g.H / 2)
         for _ in range(15):
             game.tick()
     for _ in range(120):
@@ -572,13 +572,13 @@ def test_three_hundred_hits_win_and_rematch_resets_health_projectiles_and_cooldo
             break
     assert game.boss_hp == 0 and game.phase == g.MATCH_OVER
     assert game.message == "Victory! Тимур defeated!"
-    assert not game.attack(player.id) and not game.balls and not game.arrows
+    assert not game.attack(player.id, g.W / 2, g.H / 2) and not game.balls and not game.arrows
     assert game.snapshot()["boss"]["hp"] == 0
     assert game.start(player.id)
     assert game.boss_hp == 300 and not game.balls
     for _ in range(int(g.COUNTDOWN_SECONDS / g.TICK) + 2):
         game.tick()
-    assert game.attack(player.id)
+    assert game.attack(player.id, g.W / 2, g.H / 2)
 
 
 def test_simultaneous_final_hits_cannot_reduce_boss_health_below_zero():
@@ -602,7 +602,7 @@ def test_websocket_attack_uses_server_cooldown_and_publishes_boss_health():
             game.tick()
             game.spawn_timer = game.tongue_timer = 10**9
             for _ in range(10):
-                ws.send_json({"t": "attack", "damage": 1000})
+                ws.send_json({"t": "attack", "x": 100, "y": 30, "damage": 1000})
             saw_ball = False
             for _ in range(120):
                 state = ws.receive_json()
@@ -696,12 +696,16 @@ def test_relocated_boss_and_old_center_are_both_passable_away_from_mouth():
     assert player.x == 158.0 and player.alive
 
 
-def test_balls_track_walking_boss_and_damage_his_current_position():
+def test_balls_fly_straight_while_boss_walks():
     game, (player,) = started(1)
     game.man_speed = g.MAN_SPEED
     player.x, player.y = 193.0, 56.0
-    assert game.attack(player.id)
+    assert game.attack(player.id, g.W / 2, g.H / 2)
+    ball = game.balls[0]
+    velocity = ball.vx, ball.vy
     old_position = game.man_x, game.man_y
+    game.tick()
+    assert (ball.vx, ball.vy) == velocity
     for _ in range(180):
         game.tick()
         if not game.balls:
@@ -710,15 +714,15 @@ def test_balls_track_walking_boss_and_damage_his_current_position():
     assert game.boss_hp == g.BOSS_MAX_HP - 1 and player.alive
 
 
-def test_balls_retarget_if_boss_changes_direction_after_shot():
+def test_balls_miss_if_boss_leaves_the_line_of_fire():
     game, (player,) = started(1)
-    assert game.attack(player.id)
+    assert game.attack(player.id, g.W / 2, g.H / 2)
     game.man_x, game.man_y = 20.0, 2.0
     for _ in range(180):
         game.tick()
         if not game.balls:
             break
-    assert game.boss_hp == g.BOSS_MAX_HP - 1 and not game.balls
+    assert game.boss_hp == g.BOSS_MAX_HP and not game.balls
 
 
 def test_arrows_curve_into_moving_boss_mouth():

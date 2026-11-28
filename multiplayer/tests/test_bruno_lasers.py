@@ -144,7 +144,7 @@ def test_defeating_bruno_immediately_cancels_lasers_and_resets_on_manual_retry()
     game, host, guest = fighting()
     game._prepare_bruno_laser()
     game.bruno_hp = 1
-    x, y = game._shot_target()
+    x, y = game.bruno_x + g.BRUNO_W / 2, game.bruno_y + g.BRUNO_H / 2
     game.balls = [g.Ball(x, y, 1, 0, 0)]
     game.tick()
     assert game.phase == g.CUTSCENE and game.scene == "bruno_outro"

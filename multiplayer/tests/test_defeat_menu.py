@@ -35,7 +35,7 @@ def test_defeat_stops_arena_and_never_restarts_automatically():
         game.tick(1)
     assert game.phase == g.ROUND_OVER and not host.alive and not guest.alive
     assert (game.man_x, game.man_y, game.elapsed, game.boss_hp, game.round) == arena
-    assert not game.attack(host.id)
+    assert not game.attack(host.id, g.W / 2, g.H / 2)
 
 
 def test_only_host_can_change_settings_and_restart_after_defeat():

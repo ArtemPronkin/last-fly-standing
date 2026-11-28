@@ -39,7 +39,7 @@ def test_default_three_hp_and_only_third_separate_arrow_eliminates_player():
     assert host.hp == 1 and host.alive
     hit_arrow(game, host)
     assert host.hp == 0 and not host.alive and guest.alive
-    assert game.phase == g.PLAYING and not game.attack(host.id)
+    assert game.phase == g.PLAYING and not game.attack(host.id, g.W / 2, g.H / 2)
 
 
 def test_one_arrow_deals_damage_once_despite_tail_and_many_ticks():
@@ -48,7 +48,7 @@ def test_one_arrow_deals_damage_once_despite_tail_and_many_ticks():
     for _ in range(30):
         game.tick()
     assert host.hp == 2 and arrow.hit_players == {host.id}
-    assert game.attack(host.id)  # Nonfatal damage leaves controls usable.
+    assert game.attack(host.id, g.W / 2, g.H / 2)  # Nonfatal damage leaves controls usable.
 
 
 def test_one_arrow_can_damage_multiple_players_once_each():

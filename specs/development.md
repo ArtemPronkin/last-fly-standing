@@ -41,6 +41,7 @@ PowerShell:
 .\.venv\Scripts\python.exe -m pytest multiplayer/tests -q
 node --test multiplayer/tests/test_music_client.cjs
 node --test multiplayer/tests/test_movement_client.cjs
+node --test multiplayer/tests/test_shooting_client.cjs
 ```
 
 На Linux/macOS команда pytest такая же с `.venv/bin/python`.
@@ -51,11 +52,12 @@ node --test multiplayer/tests/test_movement_client.cjs
 | Изменение | Проверки |
 |---|---|
 | Базовое движение, стрелы, выстрелы | `test_game.py` |
+| Прицел мышью/касанием, прямой полёт и блокировка снарядов | `test_shooting.py`, `test_shooting_client.cjs` |
 | Настраиваемая скорость и предсказание движения | `test_settings.py`, `test_movement_client.cjs` |
 | HP и укусы | `test_health.py`, `test_mouth.py` |
 | Стамина, длительность и защита дэша | `test_dash.py` |
 | Порог 50%, первый Bruno, паузы | `test_bruno.py` |
-| Наведение, луч до границы, лазерные таймеры | `test_bruno_lasers.py` |
+| Слежение лазеров, луч до границы, лазерные таймеры | `test_bruno_lasers.py` |
 | Спавн, вращение, урон и паритет геометрии турникетов | `test_turnstiles.py` |
 | Поглощение, восстановление, финал и сброс | `test_final_phase.py` |
 | Настройки, границы и синхронизация | `test_settings.py` |
@@ -75,6 +77,9 @@ node --test multiplayer/tests/test_movement_client.cjs
 0,1 с и урон всех опасностей 0; пройди все фазы до победы. Это временные настройки
 этой комнаты, а не новые значения по умолчанию. Проверь видимость лиц, обеих полосок
 ХП и реплик, отсутствие управления на паузе, возобновление и меню после завершения.
+Стреляй ЛКМ по арене: проверь промах, отсутствие выстрела на пробел, блокировку
+снаряда пишущим Тимуром без урона ему и возможность атаковать Тимура первым в финале.
+На сенсорном экране проверь касание арены и Fire после выбора точки.
 
 При механике, связанной с сетью, открой комнату в двух отдельных сессиях и проверь
 хоста/гостя, изоляцию другой комнаты и переподключение. Для музыки отдельно проверь
