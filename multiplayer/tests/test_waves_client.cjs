@@ -17,7 +17,7 @@ function setup() {
     bruno: {active: false, laser: {}}, mentor: {beam: {state: "cooldown", timer: 3}},
     encounters: [{id: "mentor", name: "IT MENTOR"}, {id: "new_boss", name: "New boss"}],
     players: [{id: 1, name: "Fly", alive: true, connected: true, hp: 3, max_hp: 3, stamina: 100, max_stamina: 100}],
-    settings: {boss_type: "waves", player_hp: 3, attack_cooldown: .5}};
+    settings: {boss_type: "waves", wave_boss_hp_growth: 20, player_hp: 3, attack_cooldown: .5}};
   const context = vm.createContext({state, myId: 1, settingsPending: false, $,
     document: {createElement: element, querySelectorAll: () => []},
     playerColor: () => "green", closeSettings() {}, SETTING_FIELDS: {boss_type: "settingBossType"}});
@@ -30,6 +30,7 @@ test("HUD, defeat menu and fresh match show current and completed waves", () => 
   update();
   assert.equal($("roundLabel").textContent, "Волна 5 · Пройдено 4");
   assert.equal($("bossName").textContent, "IT MENTOR");
+  assert.match($("settingsSummary").textContent, /\+20% за каждую следующую волну/);
   state.phase = "round_over";
   update();
   assert.match($("lobbyText").textContent, /Волна 5 · Пройдено волн: 4/);

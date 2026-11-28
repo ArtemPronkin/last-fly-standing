@@ -66,7 +66,7 @@ def test_revival_includes_dead_late_and_reconnected_players_but_not_disconnected
     host.dx = 1
     old_max = game.boss_max_hp
     defeat_boss(game)
-    assert old_max == 2 and game.boss_max_hp == 3
+    assert old_max == 2 and game.boss_max_hp == 4
     for player in (host, guest, late):
         assert player.alive and player.hp == player.max_hp == game.settings.player_hp
         assert player.stamina == player.max_stamina
@@ -215,6 +215,84 @@ def test_rotation_supports_single_registered_boss():
     rotation = WaveRotation()
     catalog = {"solo": Encounter("Solo", (1, 1), "boss_hp", "tick")}
     assert [rotation.next(random.Random(1), catalog) for _ in range(5)] == ["solo"] * 5
+
+
+@pytest.mark.parametrize("boss_type", list(g.ENCOUNTERS))
+@pytest.mark.parametrize("wave,expected", [(1, 300), (2, 360), (3, 432), (4, 519)])
+def test_growth_scales_total_health_for_every_boss_at_each_wave(boss_type, wave, expected):
+    game, _ = fighting(players=3)
+    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 100, "zhukov_hp": 100})
+    game.wave = wave - 1
+    game.rotation.remaining = [boss_type]
+    game._begin_wave()
+    state = game.snapshot()
+    assert game.boss_hp == state["boss"]["max_hp"] == expected
+    assert state["settings"]["wave_boss_hp_growth"] == 20
+
+
+@pytest.mark.parametrize("growth,wave,base,players,expected", [
+    (20, 2, 1, 3, 4),        # Round the total, not each player's contribution.
+    (20, 4, 7, 2, 25),       # No compounding of rounded health from prior waves.
+    (10, 3, 100, 1, 121),    # Decimal arithmetic avoids ceil(121.00000000000001).
+    (12.5, 3, 100, 2, 254),
+    (0, 100, 100, 2, 200),
+    (100, 3, 100, 2, 800),
+])
+def test_configured_growth_and_final_rounding(growth, wave, base, players, expected):
+    game, _ = fighting(players=players)
+    game.settings = game.settings.updated({"wave_boss_hp_growth": growth})
+    game.wave = wave
+    assert game._wave_boss_hp(base, players) == expected
+
+
+def test_new_boss_uses_own_base_hp_and_current_wave_instead_of_previous_boss_hp():
+    game, _ = fighting(players=2)
+    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 25, "zhukov_hp": 60})
+    game.rotation.remaining = ["mentor"]
+    game._begin_wave()
+    assert game.wave == 2 and game.boss_type == "mentor" and game.boss_max_hp == 60
+    game.rotation.remaining = ["zhukov"]
+    game._begin_wave()
+    assert game.wave == 3 and game.boss_type == "zhukov" and game.boss_max_hp == 173
+
+
+def test_growth_remains_fixed_within_wave_and_resets_on_new_match():
+    game, group = fighting(players=2)
+    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 100, "zhukov_hp": 100})
+    game.wave = 3
+    game._begin_wave()
+    assert game.wave == 4 and game.boss_max_hp == 346
+    game.add_player("Late")
+    game.disconnect(group[1].id)
+    assert game.boss_max_hp == 346
+    game._end_defeat()
+    assert game.start(group[0].id)
+    assert game.wave == 1 and game.boss_max_hp == 200
+
+
+def test_bruno_and_final_revivals_use_same_scaled_maxima_without_another_growth():
+    game, _ = fighting(players=2)
+    game.settings = game.settings.updated({"boss_hp": 100, "bruno_hp": 50})
+    game.wave = 3
+    game.rotation.remaining = ["timur"]
+    game._begin_wave()
+    assert (game.boss_max_hp, game.bruno_max_hp) == (346, 173)
+    game.tick(g.COUNTDOWN_SECONDS)
+    game.boss_hp = 0
+    game.turnstiles_active = True
+    game._resolve_round()
+    assert game.scene == "turnstile_absorb"
+    game.tick(g.ABSORPTION_SECONDS)
+    assert (game.boss_hp, game.bruno_hp) == (346, 173)
+    assert game.wave == 4
+
+
+def test_distant_waves_keep_health_finite_and_exact_for_browser():
+    game, _ = fighting(players=1)
+    game.wave = 1000000
+    assert game._wave_boss_hp(10000, 3) == 2**53 - 1
+    game.settings = game.settings.updated({"boss_type": "mentor"})
+    assert game._wave_boss_hp(10000, 3) == 30000
 
 
 def test_websocket_clients_share_waves_and_restart_while_other_room_is_isolated():

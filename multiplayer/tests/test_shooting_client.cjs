@@ -3,24 +3,28 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const html = fs.readFileSync(path.join(__dirname, "../static/index.html"), "utf8");
+const html = fs.readFileSync(path.join(__dirname, "../static/index.html"), "utf8").replace(/\r\n/g, "\n");
 
 function setup() {
-  const events = {}, keys = {}, messages = [];
+  const events = {}, keys = {}, messages = [], documentEvents = {};
   let now = 1000;
   const state = {phase: "playing", players: [{id: 1, alive: true}], settings: {attack_cooldown: .5}};
   const canvas = {addEventListener: (name, fn) => events[name] = fn,
     getBoundingClientRect: () => ({left: 100, top: 50, width: 1000, height: 600})};
-  const controls = {play: {hidden: false}, attackBtn: {addEventListener: (name, fn) => events.fire = fn}};
+  const controls = {play: {hidden: false}, dashBtn: {}, attackBtn: {addEventListener: (name, fn) => events.fire = fn}};
+  const document = {hidden: false, addEventListener: (name, fn) => documentEvents[name] = fn};
   const context = vm.createContext({W: 200, H: 60, state, canvas, myId: 1, nextAttackAt: 0,
     performance: {now: () => now}, send: message => {messages.push(message); return true;},
     $: id => controls[id], addEventListener: (name, fn) => keys[name] = fn,
-    held: new Set(), syncInput() {}, dash() {}});
+    document, lastFrame: now, requestAnimationFrame() {}, held: new Set(), syncInput() {}, dash() {}});
   vm.runInContext(html.slice(html.indexOf("let aim = null;"), html.indexOf("function dash()")), context);
   vm.runInContext(html.slice(html.indexOf("const KEYS ="), html.indexOf('addEventListener("keyup"')), context);
+  vm.runInContext(html.match(/addEventListener\("blur"[^\n]+/)[0], context);
+  vm.runInContext(html.slice(html.indexOf("function frame("), html.indexOf("  ctx.clearRect", html.indexOf("function frame("))) + "}", context);
   vm.runInContext(html.match(/\$\("attackBtn"\)\.addEventListener\("click"[^\n]+/)[0], context);
-  const pointer = (extra = {}) => ({button: 0, pointerType: "mouse", clientX: 350, clientY: 200, preventDefault() {}, ...extra});
-  return {events, keys, messages, state, pointer, advance: ms => now += ms};
+  const pointer = (extra = {}) => ({button: 0, buttons: 1, pointerId: 1, pointerType: "mouse", clientX: 350, clientY: 200, preventDefault() {}, ...extra});
+  return {events, keys, messages, state, document, documentEvents, controls, pointer,
+    advance: ms => now += ms, frame: () => vm.runInContext("frame(performance.now())", context)};
 }
 
 test("left click converts CSS canvas position into arena aim and respects cooldown", () => {
@@ -77,4 +81,79 @@ test("stunned flies cannot shoot until the server releases the stun", () => {
   t.state.players[0].stunned = false;
   t.events.pointerdown(t.pointer());
   assert.equal(t.messages.length, 1);
+});
+
+test("holding left mouse repeats at cooldown and follows the latest cursor position", () => {
+  const t = setup();
+  t.events.pointerdown(t.pointer());
+  t.advance(499); t.frame();
+  assert.equal(t.messages.length, 1);
+  t.events.pointermove(t.pointer({clientX: 800, clientY: 500}));
+  t.advance(1); t.frame();
+  assert.equal(t.messages.length, 2);
+  assert.equal(t.messages[1].x, 140);
+  assert.equal(t.messages[1].y, 45);
+  t.advance(500); t.frame();
+  assert.equal(t.messages.length, 3);
+  t.keys.pointerup(t.pointer({button: 2}));
+  t.advance(500); t.frame();
+  assert.equal(t.messages.length, 4);
+  t.keys.pointerup(t.pointer({buttons: 0}));
+  t.advance(1000); t.frame();
+  assert.equal(t.messages.length, 4);
+});
+
+test("release outside canvas, cancelled pointer, lost capture, blur and hidden tab stop held fire", () => {
+  const stops = [
+    t => t.keys.pointerup(t.pointer({buttons: 0})),
+    t => t.keys.pointercancel(t.pointer({button: -1})),
+    t => t.events.lostpointercapture(t.pointer()),
+    t => t.keys.blur(),
+    t => { t.document.hidden = true; t.documentEvents.visibilitychange(); t.document.hidden = false; },
+    t => t.events.pointermove(t.pointer({buttons: 0})),
+  ];
+  for (const stop of stops) {
+    const t = setup();
+    t.events.pointerdown(t.pointer());
+    stop(t);
+    t.advance(1000); t.frame();
+    assert.equal(t.messages.length, 1);
+  }
+});
+
+test("pause and death clear held fire; resume requires a new mouse press", () => {
+  for (const phase of ["countdown", "cutscene", "round_over", "match_over"]) {
+    const t = setup();
+    t.events.pointerdown(t.pointer());
+    t.state.phase = phase;
+    t.advance(1000); t.frame();
+    t.events.pointerdown(t.pointer());
+    t.state.phase = "playing";
+    t.advance(1000); t.frame();
+    assert.equal(t.messages.length, 1);
+    t.events.pointerdown(t.pointer());
+    assert.equal(t.messages.length, 2);
+  }
+  const t = setup();
+  t.events.pointerdown(t.pointer());
+  t.state.players[0].alive = false;
+  t.advance(1000); t.frame();
+  t.state.players[0].alive = true;
+  t.frame();
+  assert.equal(t.messages.length, 1);
+});
+
+test("stun suspends held fire until recovery; touch remains a single shot", () => {
+  const t = setup();
+  t.events.pointerdown(t.pointer());
+  t.state.players[0].stunned = true;
+  t.advance(1000); t.frame();
+  assert.equal(t.messages.length, 1);
+  t.state.players[0].stunned = false;
+  t.frame();
+  assert.equal(t.messages.length, 2);
+  const touch = setup();
+  touch.events.pointerdown(touch.pointer({pointerType: "touch"}));
+  touch.advance(1000); touch.frame();
+  assert.equal(touch.messages.length, 1);
 });

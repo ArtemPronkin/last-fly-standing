@@ -175,7 +175,8 @@ canvas { display: block; width: 100%; height: 100%; background: #07090a; cursor:
             <fieldset>
               <legend>Режим игры</legend>
               <label for="settingBossType">Режим<select id="settingBossType"><option value="waves">Бесконечные волны</option></select></label>
-              <p style="font-size:12px">Выбор применяется при следующем старте. ХП босса умножаются на число игроков.</p>
+              <label for="settingWaveHpGrowth">Прирост ХП боссов за волну (%)<input id="settingWaveHpGrowth" type="number" min="0" max="100" step="any" required></label>
+              <p style="font-size:12px">Первая волна: базовые ХП × число игроков. Каждая следующая: итоговые ХП × (1 + прирост / 100). По умолчанию +20% за волну; 0% отключает рост. Только для бесконечных волн.</p>
             </fieldset>
             <fieldset>
               <legend>Кирилл Жуков</legend>
@@ -450,7 +451,7 @@ const SETTING_FIELDS = {
   zhukov_heal_percent: "settingZhukovHeal", zhukov_question_interval: "settingZhukovQuestionInterval",
   zhukov_question_speed: "settingZhukovQuestionSpeed", zhukov_question_damage: "settingZhukovQuestionDamage",
   zhukov_ricochet_multiplier: "settingZhukovRicochet", zhukov_keyboard_damage: "settingZhukovKeyboardDamage",
-  boss_type: "settingBossType", mentor_hp: "settingMentorHp",
+  boss_type: "settingBossType", wave_boss_hp_growth: "settingWaveHpGrowth", mentor_hp: "settingMentorHp",
   mentor_beam_thickness: "settingMentorBeamThickness", mentor_beam_warning: "settingMentorBeamWarning",
   mentor_beam_duration: "settingMentorBeamDuration", mentor_beam_cooldown: "settingMentorBeamCooldown",
   mentor_beam_damage: "settingMentorBeamDamage", mentor_torpedo_interval: "settingMentorTorpedoInterval",
@@ -690,6 +691,7 @@ function connect(name) {
     } else if (message.t === "state") {
       if (message.phase !== state?.phase) {
         predicted = null;
+        if (message.phase !== "playing") stopFiring();
         if (message.phase === "cutscene") {
           held.clear(); sentDx = sentDy = 0;
           document.querySelectorAll("#pad button").forEach(button => button.classList.remove("down"));
@@ -717,6 +719,7 @@ function connect(name) {
     }
   };
   ws.onclose = event => {
+    stopFiring();
     if (socket !== ws || fatal) return;
     roomMusic.stop();
     if (settingsPending) {
@@ -740,6 +743,21 @@ function send(message) {
   return true;
 }
 let aim = null;
+let firePointerId = null;
+function stopFiring() {
+  const pointerId = firePointerId;
+  firePointerId = null;
+  if (pointerId !== null && canvas.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
+}
+function updateHeldFire() {
+  if (firePointerId === null) return;
+  const me = state?.players.find(p => p.id === myId);
+  if (state?.phase !== "playing" || !me?.alive || $("play").hidden || document.hidden) {
+    stopFiring();
+    return;
+  }
+  attack(aim);
+}
 function pointerAim(event, rect) {
   if (!rect.width || !rect.height) return null;
   return {x: Math.max(0, Math.min(W, (event.clientX - rect.left) * W / rect.width)),
@@ -751,13 +769,31 @@ function attack(target) {
   if (state?.phase !== "playing" || !me?.alive || me.stunned || !target || now < nextAttackAt) return;
   if (send({t: "attack", x: target.x, y: target.y})) nextAttackAt = now + state.settings.attack_cooldown * 1000;
 }
-canvas.addEventListener("pointermove", event => { aim = pointerAim(event, canvas.getBoundingClientRect()); });
+canvas.addEventListener("pointermove", event => {
+  aim = pointerAim(event, canvas.getBoundingClientRect());
+  if (event.pointerId === firePointerId && !(event.buttons & 1)) stopFiring();
+});
 canvas.addEventListener("pointerdown", event => {
   if (event.button !== 0) return;
   event.preventDefault();
   aim = pointerAim(event, canvas.getBoundingClientRect());
+  const me = state?.players.find(p => p.id === myId);
+  if (event.pointerType === "mouse" && state?.phase === "playing" && me?.alive && !$("play").hidden) {
+    firePointerId = event.pointerId;
+    canvas.setPointerCapture?.(event.pointerId);
+  }
   attack(aim);
 });
+addEventListener("pointerup", event => {
+  if (event.button === 0 && event.pointerId === firePointerId) stopFiring();
+});
+addEventListener("pointercancel", event => {
+  if (event.pointerId === firePointerId) stopFiring();
+});
+canvas.addEventListener("lostpointercapture", event => {
+  if (event.pointerId === firePointerId) stopFiring();
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopFiring(); });
 function dash() {
   const me = state?.players.find(p => p.id === myId);
   if (state?.phase !== "playing" || !me?.alive || me.stunned || me.dashing || me.stamina < state.settings.dash_cost) return;
@@ -792,7 +828,7 @@ addEventListener("keyup", event => {
   const dir = KEYS[event.code];
   if (dir) { held.delete(dir); syncInput(); }
 });
-addEventListener("blur", () => { held.clear(); syncInput(); });
+addEventListener("blur", () => { stopFiring(); held.clear(); syncInput(); });
 document.querySelectorAll("#pad button").forEach(button => {
   const dir = button.dataset.d;
   const down = event => { event.preventDefault(); button.setPointerCapture?.(event.pointerId); held.add(dir); button.classList.add("down"); syncInput(); };
@@ -926,7 +962,7 @@ function updateUi() {
   $("settingsSummary").textContent += ` · Скорость игрока: ${config.player_speed} · Кулдаун языка: ${config.tongue_cooldown}с, при турникетах ${config.turnstile_tongue_cooldown}с`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent = `IT MENTOR · ${config.mentor_hp} HP на игрока · Лучи: толщина ${config.mentor_beam_thickness} ед., проекция ${config.mentor_beam_warning}с, атака ${config.mentor_beam_duration}с, пауза ${config.mentor_beam_cooldown}с, урон ${config.mentor_beam_damage} · Торпеды: каждые ${config.mentor_torpedo_interval}с, скорость ${config.mentor_torpedo_speed}, урон ${config.mentor_torpedo_damage} · Players ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с · Скорость игрока ${config.player_speed} · Дэш ${config.dash_cost} / ${config.stamina_max}`;
   if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
-  if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
+  if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   if (showPanel) {
     const defeated = state.phase === "round_over";
     const over = defeated || state.phase === "match_over";
@@ -952,8 +988,8 @@ function updateUi() {
   if (state.phase === "playing" && me && !me.alive) $("status").textContent = (state.settings.boss_type === "waves" ? "Вы выбыли. Возрождение в следующей волне." : "Вы выбыли. Наблюдение до следующей попытки.");
   else if (state.feed) $("status").textContent = state.feed;
   else if (state.phase === "playing") $("status").textContent = state.bruno.active
-    ? `Bruno: ${state.bruno.laser.warning ? `прицел на ${state.bruno.laser.name}` : state.bruno.laser.active ? `лазеры преследуют ${state.bruno.laser.name}` : state.bruno.laser.cooldown > 0 ? `лазеры через ${Math.ceil(state.bruno.laser.cooldown)}с` : "лазеры готовы"} · Тимур: ${state.boss.hp} HP · WASD · ЛКМ / касание: выстрел · Shift: дэш`
-    : (state.turnstiles_active ? "Турникеты · " : "") + "Arrows / WASD · ЛКМ / касание: выстрел по прицелу · Shift: дэш";
+    ? `Bruno: ${state.bruno.laser.warning ? `прицел на ${state.bruno.laser.name}` : state.bruno.laser.active ? `лазеры преследуют ${state.bruno.laser.name}` : state.bruno.laser.cooldown > 0 ? `лазеры через ${Math.ceil(state.bruno.laser.cooldown)}с` : "лазеры готовы"} · Тимур: ${state.boss.hp} HP · WASD · Зажмите ЛКМ: огонь · Касание: выстрел · Shift: дэш`
+    : (state.turnstiles_active ? "Турникеты · " : "") + "Arrows / WASD · Зажмите ЛКМ: огонь по прицелу · Касание: выстрел · Shift: дэш";
   else if (state.phase === "cutscene") $("status").textContent = state.boss.absorbing
     ? "Тимур поглощает турникеты и восстанавливает HP · Игроки замерли · Урон отключён"
     : "Тимур говорит… Бой на паузе";
@@ -961,11 +997,11 @@ function updateUi() {
   if (state.phase === "playing" && me?.alive && !state.feed && state.boss.type === "mentor") {
     const beam = state.mentor.beam;
     const phase = {warning: "ПРОЕКЦИЯ — без урона", active: "ЛУЧИ АКТИВНЫ", cooldown: "пауза лучей"}[beam.state] || "";
-    $("status").textContent = `IT MENTOR · ${phase} ${Math.ceil(beam.timer)}с · WASD · ЛКМ: выстрел · Shift: дэш`;
+    $("status").textContent = `IT MENTOR · ${phase} ${Math.ceil(beam.timer)}с · WASD · Зажмите ЛКМ: огонь · Shift: дэш`;
   }
   if (state.boss.type === "zhukov") {
     if (state.phase === "cutscene") $("status").textContent = state.scene === "zhukov_death" ? `I will be back · ${state.settings.boss_type === "waves" ? "Следующая волна" : "Конец боя"} через ${Math.ceil(state.timer)}с` : "Переход состояния · Бой на паузе";
-    else if (state.phase === "playing" && me?.alive && !state.feed) $("status").textContent = `${state.zhukov.state === "preparation" ? "Подготовка к собесу" : "Собес · log.info() / sout"} · ${Math.ceil(state.zhukov.stage_timer)}с · ${me.stunned ? "СТАН" : "WASD · ЛКМ: выстрел · Shift: дэш"}`;
+    else if (state.phase === "playing" && me?.alive && !state.feed) $("status").textContent = `${state.zhukov.state === "preparation" ? "Подготовка к собесу" : "Собес · log.info() / sout"} · ${Math.ceil(state.zhukov.stage_timer)}с · ${me.stunned ? "СТАН" : "WASD · Зажмите ЛКМ: огонь · Shift: дэш"}`;
   }
 }
 
@@ -1179,6 +1215,7 @@ const BOSS_RENDERERS = {
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - lastFrame) / 1000); lastFrame = now;
+  updateHeldFire();
   if (!state || $("play").hidden) return;
   $("attackBtn").disabled = state.phase !== "playing" ||
     !state.players.find(p => p.id === myId)?.alive || state.players.find(p => p.id === myId)?.stunned || !aim || now < nextAttackAt;

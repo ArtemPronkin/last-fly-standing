@@ -23,6 +23,7 @@ ZHUKOV_DEFAULTS = {
 }
 DEFAULTS = ZHUKOV_DEFAULTS | {
     "boss_type": "waves",
+    "wave_boss_hp_growth": 20,
     "mentor_hp": 300,
     "mentor_beam_thickness": 2,
     "mentor_beam_duration": 5,
@@ -61,6 +62,7 @@ DEFAULTS = ZHUKOV_DEFAULTS | {
 }
 CUSTOM = ZHUKOV_DEFAULTS | {
     "boss_type": "timur",
+    "wave_boss_hp_growth": 35,
     "mentor_hp": 500,
     "mentor_beam_thickness": 4,
     "mentor_beam_duration": 6,
@@ -205,6 +207,20 @@ def test_partial_update_keeps_other_settings():
     game, host = room()
     assert game.update_settings(host.id, {"boss_hp": 500}) is None
     assert asdict(game.settings) == DEFAULTS | {"boss_hp": 500}
+
+
+@pytest.mark.parametrize("growth", [0, 20, 12.5, 100])
+def test_wave_health_growth_accepts_endpoints_and_fractional_percentages(growth):
+    game, host = room()
+    assert game.update_settings(host.id, {"wave_boss_hp_growth": growth}) is None
+    assert game.snapshot()["settings"]["wave_boss_hp_growth"] == growth
+
+
+@pytest.mark.parametrize("growth", [True, "20", None, -1, 100.01, math.nan, math.inf])
+def test_invalid_wave_health_growth_is_rejected_atomically(growth):
+    game, host = room()
+    assert game.update_settings(host.id, {"boss_hp": 500, "wave_boss_hp_growth": growth}) == "invalid"
+    assert asdict(game.settings) == DEFAULTS
 
 
 @pytest.mark.parametrize("speed", [1, 38, 76, 200])

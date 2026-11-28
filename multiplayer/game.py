@@ -6,6 +6,7 @@ import math
 import random
 import secrets
 from dataclasses import asdict, dataclass, field, replace
+from decimal import Decimal, ROUND_CEILING, localcontext
 from itertools import count
 from encounters import Encounter, TimurEncounter, MentorEncounter, ZhukovEncounter, WaveRotation
 from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
@@ -20,6 +21,8 @@ PLAYER_MAX_HP = 3
 STAMINA_MAX, STAMINA_REGEN = 100.0, 10.0
 DASH_COST, DASH_DURATION, DASH_DISTANCE = 50.0, 0.5, 30.0
 BOSS_MAX_HP = 300
+# Keep snapshot health exact in the browser's Number representation.
+MAX_SCALED_BOSS_HP = 2**53 - 1
 BRUNO_MAX_HP = 150
 BRUNO_W, BRUNO_H = 28, 9
 BRUNO_SPEED = 22.0
@@ -138,6 +141,7 @@ ENCOUNTERS = {
 @dataclass(frozen=True)
 class RoomSettings:
     boss_type: str = "waves"
+    wave_boss_hp_growth: float = 20.0
     zhukov_hp: int = 300
     zhukov_speed: float = 18.0
     zhukov_book_radius: float = 24.0
@@ -189,6 +193,7 @@ class RoomSettings:
 
     def updated(self, values: object) -> RoomSettings:
         limits = {
+            "wave_boss_hp_growth": (0, 100),
             "zhukov_hp": (1, 10000), "zhukov_speed": (0, 200),
             "zhukov_book_radius": (1, 80), "zhukov_book_damage": (0, 10000),
             "zhukov_stun_duration": (0, 5), "zhukov_book_cooldown": (.1, 30),
@@ -714,8 +719,8 @@ class Game:
         self._clear_arena(boss_type, reset_music=new_match)
         racers = self.connected()
         # Freeze health for this wave, including both final-phase revivals.
-        self.boss_hp = self.boss_max_hp = self.base_boss_hp * len(racers)
-        self.bruno_hp = self.bruno_max_hp = self.settings.bruno_hp * len(racers)
+        self.boss_hp = self.boss_max_hp = self._wave_boss_hp(self.base_boss_hp, len(racers))
+        self.bruno_hp = self.bruno_max_hp = self._wave_boss_hp(self.settings.bruno_hp, len(racers))
         for p in self.players.values():
             p.alive = False
             p.hp = 0
@@ -742,6 +747,22 @@ class Game:
         self.timer = COUNTDOWN_SECONDS
         self.message = ""
         self.feed = ""
+
+    def _wave_boss_hp(self, base_hp: int, players: int) -> int:
+        """Scale the total once; never compound rounding or another boss's HP."""
+        total = base_hp * players
+        growth = self.settings.wave_boss_hp_growth
+        if self.settings.boss_type != "waves" or self.wave <= 1 or growth == 0 or total == 0:
+            return total
+        exponent = self.wave - 1
+        # Avoid overflow even for arbitrarily distant waves.
+        if total >= MAX_SCALED_BOSS_HP or exponent * math.log1p(growth / 100) >= math.log(MAX_SCALED_BOSS_HP / total):
+            return MAX_SCALED_BOSS_HP
+        with localcontext() as context:
+            context.prec = 400
+            factor = 1 + Decimal(str(growth)) / 100
+            scaled = Decimal(total) * factor ** exponent
+            return min(MAX_SCALED_BOSS_HP, int(scaled.to_integral_value(rounding=ROUND_CEILING)))
 
     def _to_lobby(self, message: str) -> None:
         self.phase = LOBBY
