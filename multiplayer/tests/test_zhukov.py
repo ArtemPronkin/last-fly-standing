@@ -195,19 +195,57 @@ def test_questions_embarrass_or_reflect_exactly_opposite_without_damaging_boss(s
         assert (question.vx, question.vy) == old_velocity
 
 
-def test_spawn_uses_catalog_random_colors_and_rotating_visible_letters():
+def test_spawn_uses_catalog_random_colors_and_horizontal_visible_letters():
     game, _ = fighting()
     for _ in range(20):
         game._spawn_question()
     assert all(q.text in QUESTIONS and 0 <= q.hue < 360 for q in game.questions)
     assert len({q.hue for q in game.questions}) > 1
-    question = game.questions[0]
-    angle = question.angle
+    assert all(q.angle == 0 and len({row for _, row, _ in q.cells()}) == 1 for q in game.questions)
     game._move_questions(.1, {}, (game.man_x, game.man_y))
-    assert question.angle != angle
+    assert all(q.angle == 0 and len({row for _, row, _ in q.cells()}) == 1 for q in game.questions)
     cells = glyph_cells(("JAVA",), 50, 20, math.pi / 2)
     assert len({row for _, row, _ in cells}) > 1
     assert len({col for col, _, _ in cells}) == 1
+
+
+@pytest.mark.parametrize("state", ["preparation", "interview"])
+def test_incoming_question_stays_horizontal_while_approaching_boss(state):
+    game, _ = fighting()
+    game.zhukov_state = state
+    question = TheoryQuestion("JAVA Core?", 20, 10, 0, 0, 42)
+    game.questions = [question]
+    for _ in range(3):
+        before = question.x, question.y
+        game._move_questions(.1, {}, (game.man_x, game.man_y))
+        assert (question.x, question.y) != before
+        assert not question.reflected and question.angle == 0
+        assert len({row for _, row, _ in question.cells()}) == 1
+        assert game.snapshot()["zhukov"]["questions"][0]["cells"] == question.cells()
+
+
+def test_question_starts_rotating_only_for_time_after_contact():
+    game, _ = fighting()
+    game.zhukov_state = "interview"
+    game.man_x, game.man_y = 90, 20
+    question = TheoryQuestion("JAVA?", 80, 30, 14, 0, 42)
+    game.questions = [question]
+    # The rightmost glyph first reaches column 90 after moving 7.5 cells.
+    # Sweeping in half-cell steps reaches it at t = 15 / 28 of this frame.
+    game._move_questions(1, {}, (90, 20))
+    assert question.reflected
+    assert question.angle == pytest.approx(.9 * (1 - 15 / 28))
+    angle = question.angle
+    game._move_questions(.2, {}, (90, 20))
+    assert question.angle == pytest.approx(angle + .9 * .2)
+    assert len({row for _, row, _ in question.cells()}) > 1
+
+
+def test_keyboard_still_rotates_without_question_reflection():
+    game, _ = fighting()
+    keyboard = FlyingKeyboard(50, 10, 0, 0)
+    result, _ = game._sweep_zhukov_projectile(keyboard, .5, {})
+    assert result == "moved" and keyboard.angle == pytest.approx(.45)
 
 
 def test_moving_boss_cannot_skip_question_between_frames():

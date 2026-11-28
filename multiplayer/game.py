@@ -1255,13 +1255,13 @@ class Game:
         x, y = ((0.0, self.rng.uniform(0, H)), (float(W - 1), self.rng.uniform(0, H)),
                 (self.rng.uniform(0, W), 0.0), (self.rng.uniform(0, W), float(H - 1)))[edge]
         self.questions.append(TheoryQuestion(self.rng.choice(QUESTIONS), x, y, 0, 0,
-                                             self.rng.randrange(360), self.rng.uniform(0, math.tau)))
+                                             self.rng.randrange(360)))
 
     def _sweep_zhukov_projectile(self, projectile, dt: float, previous, previous_boss=None):
         x, y, angle = projectile.x, projectile.y, projectile.angle
         keyboard = isinstance(projectile, FlyingKeyboard)
         radius = 24 if keyboard else len(projectile.text) / 2
-        rotation = .9 * dt
+        rotation = .9 * dt if keyboard or projectile.reflected else 0.0
         travel = math.hypot(projectile.vx * dt, projectile.vy * dt * 2) + radius * rotation
         if previous_boss is not None:
             travel += math.hypot(self.man_x - previous_boss[0], (self.man_y - previous_boss[1]) * 2)
