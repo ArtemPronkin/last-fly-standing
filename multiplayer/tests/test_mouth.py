@@ -100,4 +100,4 @@ def test_all_eaten_players_trigger_normal_retry():
     assert game.phase == g.ROUND_OVER
     assert game.start(host.id)
     assert game.phase == g.COUNTDOWN and host.alive and guest.alive
-    assert game.boss_hp == game.settings.boss_hp and game.gulp == 0
+    assert game.boss_hp == 2 * game.settings.boss_hp and game.gulp == 0

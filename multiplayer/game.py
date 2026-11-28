@@ -16,7 +16,7 @@ PLAYER_MAX_HP = 3
 STAMINA_MAX, STAMINA_REGEN = 100.0, 10.0
 DASH_COST, DASH_DURATION, DASH_DISTANCE = 50.0, 0.5, 30.0
 BOSS_MAX_HP = 300
-BRUNO_MAX_HP = 100
+BRUNO_MAX_HP = 150
 BRUNO_W, BRUNO_H = 28, 9
 BRUNO_SPEED = 22.0
 BRUNO_LASER_COOLDOWN, BRUNO_LASER_DURATION = 5.0, 3.0
@@ -63,14 +63,14 @@ GULP_SECONDS = 0.27
 OPEN_DISTANCE = 14
 
 # The turnstile phase shortens the pause between tongue attacks.
-TONGUE_WAIT = (4.0, 7.0)
+TONGUE_COOLDOWN = 3.0
 TURNSTILE_TONGUE_COOLDOWN = 0.5
 TONGUE_WARN = 0.6
 TONGUE_LOCK = 0.18          # aim follows the target until this long before the strike
 TONGUE_EXTEND = 0.1
 TONGUE_HOLD = 0.4           # after landing, the tip chases its target this long
-TONGUE_CHASE_SPEED = 42.0   # on-screen units/s; a fly moves at 38
-BRUNO_LASER_SPEED = TONGUE_CHASE_SPEED / 2
+TONGUE_CHASE_SPEED = 42.0   # on-screen units/s; the default fly speed is 38
+BRUNO_LASER_SPEED = 36.0
 TONGUE_RETRACT = 0.15
 TONGUE_SPLASH = ((-1, -1), (0, -1), (1, -1),
                  (-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0),
@@ -84,6 +84,7 @@ CUTSCENE = "cutscene"
 @dataclass(frozen=True)
 class RoomSettings:
     player_hp: int = PLAYER_MAX_HP
+    player_speed: float = FLY_SPEED_X
     stamina_max: float = STAMINA_MAX
     stamina_regen: float = STAMINA_REGEN
     dash_cost: float = DASH_COST
@@ -96,8 +97,7 @@ class RoomSettings:
     bruno_laser_duration: float = BRUNO_LASER_DURATION
     bruno_laser_speed: float = BRUNO_LASER_SPEED
     tongue_chase_speed: float = TONGUE_CHASE_SPEED
-    tongue_cooldown_min: float = TONGUE_WAIT[0]
-    tongue_cooldown_max: float = TONGUE_WAIT[1]
+    tongue_cooldown: float = TONGUE_COOLDOWN
     turnstile_tongue_cooldown: float = TURNSTILE_TONGUE_COOLDOWN
     laser_damage: int = 1
     arrow_damage: int = 1
@@ -113,6 +113,7 @@ class RoomSettings:
     def updated(self, values: object) -> RoomSettings:
         limits = {
             "player_hp": (1, 10000),
+            "player_speed": (1, 200),
             "stamina_max": (1, 10000),
             "stamina_regen": (0, 10000),
             "dash_cost": (0, 10000),
@@ -125,8 +126,7 @@ class RoomSettings:
             "bruno_laser_duration": (0.5, 30),
             "bruno_laser_speed": (0, 200),
             "tongue_chase_speed": (0, 200),
-            "tongue_cooldown_min": (0, 60),
-            "tongue_cooldown_max": (0, 60),
+            "tongue_cooldown": (0, 60),
             "turnstile_tongue_cooldown": (0, 60),
             "laser_damage": (0, 10000),
             "arrow_damage": (0, 10000),
@@ -152,16 +152,14 @@ class RoomSettings:
                     raise ValueError("Setting must be an integer")
                 value = int(value)
             cleaned[key] = value
-        result = replace(self, **cleaned)
-        if result.tongue_cooldown_min > result.tongue_cooldown_max:
-            raise ValueError("Minimum tongue cooldown exceeds maximum")
-        return result
+        return replace(self, **cleaned)
 
 
-def move_fly(x: float, y: float, dx: int, dy: int, dt: float) -> tuple[float, float]:
+def move_fly(x: float, y: float, dx: int, dy: int, dt: float,
+             speed: float = FLY_SPEED_X) -> tuple[float, float]:
     """Move freely through the arena, clamping only at its edges."""
-    new_x = max(0.0, min(W - FLY_W, x + dx * FLY_SPEED_X * dt))
-    new_y = max(0.0, min(H - FLY_H, y + dy * FLY_SPEED_Y * dt))
+    new_x = max(0.0, min(W - FLY_W, x + dx * speed * dt))
+    new_y = max(0.0, min(H - FLY_H, y + dy * speed / 2 * dt))
     return new_x, new_y
 
 
@@ -345,9 +343,9 @@ class Game:
         self.final_phase = False
         self.absorption_origins: list[tuple[Turnstile, float, float, float]] = []
         self.balls: list[Ball] = []
-        self.boss_hp = self.settings.boss_hp
+        self.boss_hp = self.boss_max_hp = self.settings.boss_hp
         self.boss_hit = 0.0
-        self.bruno_hp = self.settings.bruno_hp
+        self.bruno_hp = self.bruno_max_hp = self.settings.bruno_hp
         self.bruno_active = False
         self.bruno_summoned = False
         self.bruno_x, self.bruno_y = (W - BRUNO_W) / 2, 9.0
@@ -483,8 +481,8 @@ class Game:
             return "invalid"
         self.settings = settings
         if self.phase in (LOBBY, ROUND_OVER):
-            self.boss_hp = settings.boss_hp
-            self.bruno_hp = settings.bruno_hp
+            self.boss_hp = self.boss_max_hp = settings.boss_hp
+            self.bruno_hp = self.bruno_max_hp = settings.bruno_hp
             for p in self.players.values():
                 p.max_hp = settings.player_hp
                 p.max_stamina = settings.stamina_max
@@ -510,6 +508,9 @@ class Game:
         self.round += 1
         self._clear_arena()
         racers = self.connected()
+        # Freeze boss health for this attempt, including both final-phase revivals.
+        self.boss_hp = self.boss_max_hp = self.settings.boss_hp * len(racers)
+        self.bruno_hp = self.bruno_max_hp = self.settings.bruno_hp * len(racers)
         for p in self.players.values():
             p.alive = False
             p.hp = 0
@@ -647,12 +648,12 @@ class Game:
                 remaining_origins.append((gate, x, y, angle))
         self.turnstiles = kept
         self.absorption_origins = remaining_origins
-        self.boss_hp = min(self.settings.boss_hp, round(self.settings.boss_hp * progress))
+        self.boss_hp = min(self.boss_max_hp, round(self.boss_max_hp * progress))
 
     def _revive_bosses(self) -> None:
-        self.boss_hp = self.settings.boss_hp
+        self.boss_hp = self.boss_max_hp
         self.absorption_origins.clear()
-        self.bruno_hp = self.settings.bruno_hp
+        self.bruno_hp = self.bruno_max_hp
         self.bruno_x, self.bruno_y = (W - BRUNO_W) / 2, 9.0
         self.bruno_direction = 1
         self.bruno_laser_elapsed = self.bruno_laser_cooldown = 0.0
@@ -907,7 +908,7 @@ class Game:
     def _move_flies(self, dt: float) -> None:
         for p in self.alive():
             vx, vy = ((p.dash_vx, p.dash_vy) if p.dash_remaining > 0 else
-                      (p.dx * FLY_SPEED_X, p.dy * FLY_SPEED_Y))
+                      (p.dx * self.settings.player_speed, p.dy * self.settings.player_speed / 2))
             # Check the entire path, including its start, so a fast fly cannot
             # cross the mouth between ticks without getting eaten.
             steps = max(1, math.ceil(max(abs(vx), abs(vy)) * dt * 2))
@@ -990,7 +991,7 @@ class Game:
                 else:
                     self.boss_hp = max(0, self.boss_hp - 1)
                     self.boss_hit = 0.12
-                    if not self.final_phase and not self.bruno_summoned and 0 < self.boss_hp <= self.settings.boss_hp / 2:
+                    if not self.final_phase and not self.bruno_summoned and 0 < self.boss_hp <= self.boss_max_hp / 2:
                         self.bruno_summoned = True
                         self._begin_scene("bruno_intro")
                         return
@@ -1207,7 +1208,7 @@ class Game:
     def _tongue_wait(self) -> float:
         if self.turnstiles_active:
             return self.settings.turnstile_tongue_cooldown
-        return self.rng.uniform(self.settings.tongue_cooldown_min, self.settings.tongue_cooldown_max)
+        return self.settings.tongue_cooldown
 
     def _tongue_prey(self) -> Player | None:
         p = self.players.get(self.tongue_target) if self.tongue_target else None
@@ -1300,7 +1301,7 @@ class Game:
             "final_phase": self.final_phase,
             "turnstiles": [[math.floor(gate.x), math.floor(gate.y), gate.angle] for gate in self.turnstiles],
             "settings": asdict(self.settings),
-            "boss": {"hp": self.boss_hp, "max_hp": self.settings.boss_hp,
+            "boss": {"hp": self.boss_hp, "max_hp": self.boss_max_hp,
                      "hit": self.boss_hit > 0,
                      "x": self.man_x, "y": self.man_y,
                      "moving": self.man_moving, "step": int(self.walk_distance / 2) % 2,
@@ -1308,7 +1309,7 @@ class Game:
                      "absorbing": self.scene == "turnstile_absorb",
                      "mouth": self.mouth},
             "bruno": {"active": self.bruno_active, "hp": self.bruno_hp,
-                      "max_hp": self.settings.bruno_hp, "hit": self.bruno_hit > 0,
+                      "max_hp": self.bruno_max_hp, "hit": self.bruno_hit > 0,
                       "x": self.bruno_x, "y": self.bruno_y,
                       "w": BRUNO_W, "h": BRUNO_H,
                       "laser": {

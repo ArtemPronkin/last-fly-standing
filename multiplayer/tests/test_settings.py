@@ -15,13 +15,13 @@ from app import ROOMS, app  # noqa: E402
 
 
 DEFAULTS = {
-    "tongue_cooldown_min": 4,
-    "tongue_cooldown_max": 7,
+    "tongue_cooldown": 3,
+    "player_speed": 38,
     "turnstile_tongue_cooldown": 0.5,
     "turnstile_speed_multiplier": 1,
     "turnstile_interval_multiplier": 1,
     "turnstile_damage": 1,
-    "bruno_laser_speed": 21,
+    "bruno_laser_speed": 36,
     "tongue_chase_speed": 42,
     "bruno_laser_cooldown": 5,
     "bruno_laser_duration": 3,
@@ -37,14 +37,14 @@ DEFAULTS = {
     "mouth_damage": 1,
     "attack_cooldown": 0.5,
     "boss_hp": 300,
-    "bruno_hp": 100,
+    "bruno_hp": 150,
     "arrow_speed_multiplier": 2.0,
     "arrow_spawn_multiplier": 2.0,
     "arrow_ramp_seconds": 120,
 }
 CUSTOM = {
-    "tongue_cooldown_min": 2,
-    "tongue_cooldown_max": 5,
+    "tongue_cooldown": 2,
+    "player_speed": 50,
     "turnstile_tongue_cooldown": 0.25,
     "turnstile_speed_multiplier": 2,
     "turnstile_interval_multiplier": 3,
@@ -157,7 +157,7 @@ def test_invalid_settings_are_rejected_without_partial_changes(values):
      "stamina_max": 1, "stamina_regen": 0, "dash_cost": 0, "dash_duration": 0.05, "dash_distance": 1,
      "bruno_laser_cooldown": 0, "bruno_laser_duration": 0.5, "laser_damage": 0,
      "bruno_laser_speed": 0, "tongue_chase_speed": 0,
-     "tongue_cooldown_min": 0, "tongue_cooldown_max": 0, "turnstile_tongue_cooldown": 0,
+     "tongue_cooldown": 0, "turnstile_tongue_cooldown": 0, "player_speed": 1,
      "turnstile_speed_multiplier": 0.1, "turnstile_interval_multiplier": 0.1, "turnstile_damage": 0},
     {"attack_cooldown": 10, "boss_hp": 10000, "bruno_hp": 10000, "arrow_speed_multiplier": 10,
      "arrow_spawn_multiplier": 10, "arrow_ramp_seconds": 3600,
@@ -165,7 +165,7 @@ def test_invalid_settings_are_rejected_without_partial_changes(values):
      "stamina_max": 10000, "stamina_regen": 10000, "dash_cost": 10000, "dash_duration": 5, "dash_distance": 200,
      "bruno_laser_cooldown": 60, "bruno_laser_duration": 30, "laser_damage": 10000,
      "bruno_laser_speed": 200, "tongue_chase_speed": 200,
-     "tongue_cooldown_min": 60, "tongue_cooldown_max": 60, "turnstile_tongue_cooldown": 60,
+     "tongue_cooldown": 60, "turnstile_tongue_cooldown": 60, "player_speed": 200,
      "turnstile_speed_multiplier": 10, "turnstile_interval_multiplier": 10, "turnstile_damage": 10000},
 ])
 def test_settings_accept_allowed_endpoints(values):
@@ -178,6 +178,36 @@ def test_partial_update_keeps_other_settings():
     game, host = room()
     assert game.update_settings(host.id, {"boss_hp": 500}) is None
     assert asdict(game.settings) == DEFAULTS | {"boss_hp": 500}
+
+
+@pytest.mark.parametrize("speed", [1, 38, 76, 200])
+@pytest.mark.parametrize("dx,dy", [(1, 0), (0, 1), (1, 1)])
+def test_player_speed_applies_to_both_axes_and_preserves_diagonal_movement(speed, dx, dy):
+    game, host = fighting({"player_speed": speed})
+    host.x, host.y = 50, 40
+    game.set_input(host.id, dx, dy)
+    game.tick(0.1)
+    assert host.x == pytest.approx(50 + dx * speed * 0.1)
+    assert host.y == pytest.approx(40 + dy * speed * 0.05)
+    assert g.move_fly(50, 40, dx, dy, 0.1, speed) == pytest.approx((host.x, host.y))
+
+
+@pytest.mark.parametrize("value", [True, "38", 0, -1, 201, math.nan, math.inf])
+def test_invalid_player_speed_is_rejected_atomically(value):
+    game, host = room()
+    assert game.update_settings(host.id, {"player_speed": value, "boss_hp": 500}) == "invalid"
+    assert asdict(game.settings) == DEFAULTS
+
+
+def test_player_speed_does_not_change_dash_distance_and_resumes_after_dash():
+    game, host = fighting({"player_speed": 100})
+    host.x, host.y = 60, 45
+    game.set_input(host.id, 1, 0)
+    assert game.dash(host.id)
+    game.tick(0.5)
+    assert host.x == pytest.approx(90)
+    game.tick(0.1)
+    assert host.x == pytest.approx(100)
 
 
 @pytest.mark.parametrize("cooldown,ticks", [(0.2, 6), (1.5, 45)])
@@ -215,6 +245,68 @@ def test_settings_can_change_for_rematch_without_reviving_defeated_boss():
     assert game.boss_hp == 0
     assert game.start(host.id)
     assert game.boss_hp == 450
+
+
+@pytest.mark.parametrize("players,base_hp", [(1, 1), (4, 300), (7, 10000)])
+def test_boss_health_scales_once_at_start_without_changing_base_settings(players, base_hp):
+    game, host = room()
+    for i in range(players - 1):
+        game.add_player(f"Guest{i}")
+    assert game.update_settings(host.id, {"boss_hp": base_hp, "bruno_hp": base_hp}) is None
+    assert game.start(host.id)
+    state = game.snapshot()
+    for key in ("boss", "bruno"):
+        assert state[key]["hp"] == state[key]["max_hp"] == base_hp * players
+    assert state["settings"]["boss_hp"] == state["settings"]["bruno_hp"] == base_hp
+
+
+def test_boss_health_stays_fixed_through_joins_disconnects_deaths_and_final_revival():
+    game, host = room()
+    guest = game.add_player("Guest")
+    assert game.update_settings(host.id, {"boss_hp": 300, "bruno_hp": 150}) is None
+    assert game.start(host.id)
+    late = game.add_player("During countdown")
+    game.tick(g.COUNTDOWN_SECONDS)
+    assert not late.alive
+    game.boss_hp, game.bruno_hp = 511, 123
+    game.add_player("During battle")
+    game.disconnect(guest.id)
+    assert game.reconnect(guest.token) is guest and not guest.alive
+    state = game.snapshot()
+    assert (state["boss"]["hp"], state["boss"]["max_hp"]) == (511, 600)
+    assert (state["bruno"]["hp"], state["bruno"]["max_hp"]) == (123, 300)
+    game.turnstiles_active = game.bruno_summoned = True
+    game.boss_hp = 0
+    game._resolve_round()
+    game.add_player("During cutscene")
+    game.disconnect(guest.id)
+    game.tick(g.ABSORPTION_SECONDS / 2)
+    assert game.boss_hp == 300
+    game.tick(g.ABSORPTION_SECONDS / 2)
+    assert (game.boss_hp, game.bruno_hp) == (600, 300)
+    game.tick(g.FINAL_INTRO_SECONDS)
+    game._eliminate(host, "down")
+    game._resolve_round()
+    assert game.phase == g.ROUND_OVER
+    assert game.update_settings(host.id, {"boss_hp": 200, "bruno_hp": 100}) is None
+    assert game.start(host.id)
+    assert len(game.connected()) == 4 and guest.id not in game.players
+    assert (game.boss_hp, game.bruno_hp) == (800, 400)
+
+
+@pytest.mark.parametrize("players", [1, 3, 4])
+def test_bruno_summon_threshold_uses_scaled_health(players):
+    game, host = room()
+    for i in range(players - 1):
+        game.add_player(f"Guest{i}")
+    assert game.update_settings(host.id, {"boss_hp": 3}) is None
+    assert game.start(host.id)
+    game.tick(g.COUNTDOWN_SECONDS)
+    game.boss_hp = game.boss_max_hp // 2 + 1
+    game.balls = [g.Ball(*game._shot_target(), 1, 0, host.color)]
+    game.tick(0)
+    assert game.phase == g.CUTSCENE and game.scene == "bruno_intro"
+    assert game.boss_hp == (3 * players) // 2
 
 
 def test_arrow_speed_spawn_rate_and_ramp_use_independent_room_settings():
@@ -277,6 +369,10 @@ def test_websocket_settings_sync_to_guests_and_stay_isolated_between_rooms():
             assert not reply["ok"] and reply["reason"] == "invalid"
             host.send_json({"t": "start"})
             state = receive_until(host, lambda m: m["t"] == "state" and m["phase"] == "countdown")
-            assert state["settings"] == CUSTOM and state["boss"]["hp"] == 750
+            assert state["settings"] == CUSTOM
+            assert state["boss"]["hp"] == state["boss"]["max_hp"] == 1500
+            assert state["bruno"]["hp"] == state["bruno"]["max_hp"] == 500
+            state = receive_until(guest, lambda m: m["t"] == "state" and m["phase"] == "countdown")
+            assert state["boss"]["max_hp"] == 1500 and state["bruno"]["max_hp"] == 500
         ROOMS[first].task.cancel()
         ROOMS[second].task.cancel()

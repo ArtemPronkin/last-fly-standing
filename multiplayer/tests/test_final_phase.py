@@ -66,7 +66,7 @@ def test_zero_hp_interrupts_hits_and_freezes_players_but_not_existing_turnstiles
     assert [(p.x, p.y, p.hp, p.stamina) for p in (host, guest)] == frozen
     assert (game.man_x, game.man_y) == boss_position
     assert (gate.x, gate.y, gate.angle) != old_gate_position
-    assert 0 < game.boss_hp < game.settings.boss_hp
+    assert 0 < game.boss_hp < game.boss_max_hp
     assert len(game.turnstiles) == 1
     assert game.music_elapsed > music and game.snapshot()["music"]["playing"]
 
@@ -79,17 +79,17 @@ def test_absorption_heals_fully_then_summons_fresh_bruno_even_with_no_gates(with
     hit_target(game, game.boss_hp)
     assert game.snapshot()["boss"]["absorbing"]
     game.tick(g.ABSORPTION_SECONDS / 2)
-    assert game.boss_hp == game.settings.boss_hp / 2
+    assert game.boss_hp == game.boss_max_hp / 2
     game.tick(g.ABSORPTION_SECONDS / 2)
     assert game.scene == "final_intro" and game.message == "НАКОНЕЦ-ТО ПРО МЕНЯ НЕ ЗАБЫЛИ"
-    assert game.boss_hp == game.settings.boss_hp
-    assert game.bruno_hp == game.settings.bruno_hp and game.bruno_active
+    assert game.boss_hp == game.boss_max_hp
+    assert game.bruno_hp == game.bruno_max_hp and game.bruno_active
     assert not game.turnstiles and not game.absorption_origins
     assert not game.snapshot()["boss"]["writing"]
     assert not game.attack(host.id) and not game.dash(guest.id)
     game.tick(g.FINAL_INTRO_SECONDS)
     assert game.phase == g.PLAYING and game.final_phase and not game.scene
-    assert 4 <= game.tongue_timer <= 7
+    assert game.tongue_timer == pytest.approx(3)
     assert game.attack(host.id) and game.dash(guest.id)
 
 
@@ -114,7 +114,7 @@ def test_final_bosses_move_and_attack_together_with_arrows_but_no_turnstiles():
     # Subsequent tongue cycles use the ordinary, configurable cooldown.
     game.tongue_state, game.tongue_timer = "retract", 0
     game._update_tongue(0)
-    assert 4 <= game.tongue_timer <= 7
+    assert game.tongue_timer == pytest.approx(3)
 
 
 @pytest.mark.parametrize("elapsed", [0, 30, 120, 10000])
@@ -167,14 +167,14 @@ def test_final_bruno_death_keeps_timur_fight_running_then_final_victory_does_not
     game, host, _ = final_fight()
     hit_target(game, game.bruno_hp)
     assert game.phase == g.PLAYING and not game.bruno_active and not game.scene
-    assert game.boss_hp == game.settings.boss_hp and not game.bruno_laser_firing
+    assert game.boss_hp == game.boss_max_hp and not game.bruno_laser_firing
     assert game._shot_target() == (game.man_x + g.MAN_W / 2, game.man_y + g.MAN_H / 2)
     hit_target(game, game.boss_hp + 10)
     assert game.phase == g.MATCH_OVER and game.boss_hp == 0 and not game.balls
     assert not game.snapshot()["music"]["playing"]
     assert game.start(host.id)
     assert not game.final_phase and not game.bruno_active and not game.turnstiles_active
-    assert not game.absorption_origins and game.boss_hp == game.settings.boss_hp
+    assert not game.absorption_origins and game.boss_hp == game.boss_max_hp
 
 
 def test_defeating_timur_first_still_requires_finishing_bruno():
@@ -203,7 +203,7 @@ def test_disconnect_during_final_scenes_ends_attempt_without_false_victory(scene
     assert not game.final_phase and not game.bruno_active
 
 
-@pytest.mark.parametrize("key", ["tongue_cooldown_min", "tongue_cooldown_max", "turnstile_tongue_cooldown"])
+@pytest.mark.parametrize("key", ["tongue_cooldown", "turnstile_tongue_cooldown"])
 @pytest.mark.parametrize("value", [True, "1", -1, 61, math.nan, math.inf])
 def test_invalid_tongue_cooldowns_are_rejected_atomically(key, value):
     game = g.Game()
@@ -213,12 +213,10 @@ def test_invalid_tongue_cooldowns_are_rejected_atomically(key, value):
     assert game.settings == settings
 
 
-def test_tongue_cooldown_range_validation_and_phase_specific_settings():
+def test_fixed_tongue_cooldown_and_phase_specific_settings():
     game = g.Game()
     host = game.add_player("Host")
-    assert game.update_settings(host.id, {"tongue_cooldown_min": 8}) == "invalid"
-    assert game.update_settings(host.id, {"tongue_cooldown_max": 3}) == "invalid"
-    assert game.update_settings(host.id, {"tongue_cooldown_min": 2, "tongue_cooldown_max": 2,
+    assert game.update_settings(host.id, {"tongue_cooldown": 2,
                                           "turnstile_tongue_cooldown": 0.1}) is None
     assert game._tongue_wait() == 2
     game.turnstiles_active = True

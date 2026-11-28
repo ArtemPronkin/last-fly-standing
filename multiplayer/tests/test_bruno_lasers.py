@@ -232,22 +232,24 @@ def test_lasers_follow_in_two_dimensions_without_teleporting_to_target(dx, dy):
     host.y += dy
     game.tick(0.2)
     ax, ay = game.bruno_laser_aim
-    assert math.hypot(ax - x, (ay - y) * 2) == pytest.approx(21 * 0.2)
+    assert math.hypot(ax - x, (ay - y) * 2) == pytest.approx(36 * 0.2)
     assert (ax - x) * dx + (ay - y) * dy > 0
     assert game.bruno_laser_aim != host.center
 
 
-def test_default_lasers_are_half_the_tongue_speed_and_running_can_outpace_them():
+def test_default_lasers_chase_at_36_and_running_can_outpace_them():
     game, host, _ = fighting()
-    assert game.settings.bruno_laser_speed * 2 == game.settings.tongue_chase_speed == 42
+    assert game.settings.bruno_laser_speed == 36
+    assert game.settings.tongue_chase_speed == 42
     game._prepare_bruno_laser()
     game.tick(g.TONGUE_WARN)
     x = game.bruno_laser_aim[0]
     host.dx = 1
     game.tick(1)
     assert host.x == pytest.approx(97 + g.FLY_SPEED_X)
-    assert game.bruno_laser_aim[0] == pytest.approx(x + 21)
-    assert host.center[0] - game.bruno_laser_aim[0] >= 16 - 1e-6
+    # Target centers snap to cells, so catching a cell can use less than the speed cap.
+    assert 0 < game.bruno_laser_aim[0] - x <= 36 + 1e-6
+    assert host.x + g.FLY_W // 2 - game.bruno_laser_aim[0] >= 2 - 1e-6
 
 
 def test_warning_retargets_a_dead_player_with_a_fresh_warning():

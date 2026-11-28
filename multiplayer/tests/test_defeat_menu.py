@@ -49,7 +49,7 @@ def test_only_host_can_change_settings_and_restart_after_defeat():
     assert game.start(host.id)
     assert game.phase == g.COUNTDOWN and game.round == 2
     assert host.hp == guest.hp == 7 and host.alive and guest.alive
-    assert game.boss_hp == 100 and game.bruno_hp == 5 and not game.bruno_summoned
+    assert game.boss_hp == 200 and game.bruno_hp == 10 and not game.bruno_summoned
     assert game.settings.mouth_damage == 2
     game.tick(g.COUNTDOWN_SECONDS)
     assert game.phase == g.PLAYING

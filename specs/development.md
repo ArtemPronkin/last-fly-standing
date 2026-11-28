@@ -40,6 +40,7 @@ PowerShell:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest multiplayer/tests -q
 node --test multiplayer/tests/test_music_client.cjs
+node --test multiplayer/tests/test_movement_client.cjs
 ```
 
 На Linux/macOS команда pytest такая же с `.venv/bin/python`.
@@ -50,6 +51,7 @@ node --test multiplayer/tests/test_music_client.cjs
 | Изменение | Проверки |
 |---|---|
 | Базовое движение, стрелы, выстрелы | `test_game.py` |
+| Настраиваемая скорость и предсказание движения | `test_settings.py`, `test_movement_client.cjs` |
 | HP и укусы | `test_health.py`, `test_mouth.py` |
 | Стамина, длительность и защита дэша | `test_dash.py` |
 | Порог 50%, первый Bruno, паузы | `test_bruno.py` |

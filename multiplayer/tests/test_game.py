@@ -142,7 +142,7 @@ def test_fast_arrow_cannot_skip_a_fly():
     game.arrows = [g.Arrow(60.0, 6, 1000.0)]
     game.tick()
     assert not a.alive and b.alive
-    assert game.phase == g.PLAYING and game.boss_hp == g.BOSS_MAX_HP
+    assert game.phase == g.PLAYING and game.boss_hp == 2 * g.BOSS_MAX_HP
 
 
 @pytest.mark.parametrize("speed", [18.0, 40.0, 70.0])
@@ -318,8 +318,7 @@ def test_tongue_keeps_initial_wait_and_warning_throughout_fight(elapsed):
     game.elapsed = elapsed
     game.rng.seed(7)
     waits = [game._tongue_wait() for _ in range(200)]
-    initial_rng = random.Random(7)
-    assert waits == [initial_rng.uniform(4.0, 7.0) for _ in range(200)]
+    assert waits == [3.0] * 200
     game.tongue_timer = 0
     game.tick()
     assert game.tongue_state == "warn"
@@ -557,7 +556,7 @@ def test_fast_ball_cannot_skip_boss_and_does_not_damage_other_players():
     b.x, b.y = 50.0, float(g.MOUTH_Y - 1)
     game.balls = [g.Ball(20.0, float(g.MOUTH_Y), 10000.0, 0.0, a.color)]
     game.tick()
-    assert game.boss_hp == 299 and not game.balls and a.alive and b.alive
+    assert game.boss_hp == 599 and not game.balls and a.alive and b.alive
 
 
 def test_three_hundred_hits_win_and_rematch_resets_health_projectiles_and_cooldowns():

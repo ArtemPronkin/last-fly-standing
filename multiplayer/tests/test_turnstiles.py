@@ -202,7 +202,7 @@ def test_end_of_attempt_clears_frames_and_manual_start_restores_arrow_phase(vict
     assert not game.turnstiles and not game.arrows
     assert game.start(host.id)
     assert not game.turnstiles_active and not game.turnstiles
-    assert g.TONGUE_WAIT[0] <= game.tongue_timer <= g.TONGUE_WAIT[1]
+    assert game.tongue_timer == pytest.approx(game.settings.tongue_cooldown)
 
 
 def test_snapshot_sends_frame_positions_and_phase_to_client():

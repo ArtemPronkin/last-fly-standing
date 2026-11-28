@@ -26,7 +26,7 @@ def hit_target(game, count=1):
 
 
 def summon(game):
-    hit_target(game, game.settings.boss_hp)
+    hit_target(game, game.boss_max_hp)
     assert game.phase == g.CUTSCENE and game.scene == "bruno_intro"
     game.tick(g.BRUNO_INTRO_SECONDS)
     assert game.phase == g.PLAYING and game.bruno_active
@@ -38,8 +38,8 @@ def test_half_health_interrupts_simultaneous_hits_and_clears_arena(hp):
     game.arrows = [g.Arrow(host.x, host.y, 1000)]
     game.tongue_state, game.tongue_timer = "hold", 0.3
     game.set_input(host.id, 1, 0)
-    hit_target(game, hp + 5)
-    assert game.boss_hp == hp // 2
+    hit_target(game, game.boss_max_hp + 5)
+    assert game.boss_hp == game.boss_max_hp // 2
     assert game.bruno_summoned and not game.bruno_active
     assert game.phase == g.CUTSCENE and game.message == g.BRUNO_INTRO_TEXT
     assert not game.arrows and not game.balls
@@ -51,7 +51,7 @@ def test_half_health_interrupts_simultaneous_hits_and_clears_arena(hp):
 
 def test_cutscene_freezes_simulation_and_rejects_controls_for_every_player():
     game, host, guest = fighting()
-    hit_target(game, 5)
+    hit_target(game, game.boss_max_hp // 2)
     positions = [(p.x, p.y) for p in (host, guest)]
     frozen = (game.man_x, game.man_y, game.bruno_x, game.elapsed,
               game.spawn_timer, game.tongue_timer, game.feed_timer)
@@ -92,7 +92,7 @@ def test_bruno_moves_and_players_shoot_him_while_timur_is_frozen():
         game.tick()
         if not game.balls:
             break
-    assert game.bruno_hp == 2 and game.boss_hp == 5
+    assert game.bruno_hp == game.bruno_max_hp - 1 and game.boss_hp == game.boss_max_hp // 2
     assert game.tongue_state == "idle" and game.snapshot()["boss"]["writing"]
     assert game.arrows  # Hazard spawning resumes during Bruno's phase.
 
@@ -116,13 +116,13 @@ def test_defeating_bruno_pauses_again_then_restores_boss_fight_until_victory():
     # Even a projectile inside Timur must travel to Bruno, without hurting Timur.
     game.balls = [g.Ball(game.man_x + 10, game.man_y + 5, 1, 0, 0)]
     game.tick()
-    assert game.boss_hp == 5 and game.bruno_hp == 3
+    assert game.boss_hp == 10 and game.bruno_hp == 6
     game.arrows = [g.Arrow(0, 0, 20)]
     hit_target(game, 10)
     assert game.phase == g.CUTSCENE and game.scene == "bruno_outro"
     assert game.message == g.BRUNO_OUTRO_TEXT
     assert game.bruno_hp == 0 and not game.bruno_active
-    assert game.boss_hp == 5 and not game.balls and not game.arrows
+    assert game.boss_hp == 10 and not game.balls and not game.arrows
     assert not game.attack(host.id)
     boss_position = game.man_x, game.man_y
     game.tick(g.BRUNO_OUTRO_SECONDS)
@@ -138,20 +138,20 @@ def test_defeating_bruno_pauses_again_then_restores_boss_fight_until_victory():
     hit_target(game, 20)
     assert game.phase == g.CUTSCENE and game.scene == "turnstile_absorb"
     game.tick(g.ABSORPTION_SECONDS)
-    assert game.scene == "final_intro" and game.boss_hp == game.settings.boss_hp
+    assert game.scene == "final_intro" and game.boss_hp == game.boss_max_hp
     assert game.message == g.FINAL_INTRO_TEXT
     game.tick(g.FINAL_INTRO_SECONDS)
     assert game.phase == g.PLAYING and game.bruno_active and game.final_phase
-    hit_target(game, game.settings.bruno_hp)
+    hit_target(game, game.bruno_max_hp)
     assert game.phase == g.PLAYING and not game.bruno_active
-    hit_target(game, game.settings.boss_hp)
+    hit_target(game, game.boss_max_hp)
     assert game.phase == g.MATCH_OVER and game.boss_hp == 0
     assert not game.balls and not game.arrows
     assert game.start(host.id)
     assert not game.bruno_summoned and not game.bruno_active and not game.scene
     assert not game.turnstiles_active and not game.turnstiles
     assert not game.final_phase and not game.absorption_origins
-    assert game.bruno_hp == 3 and game.boss_hp == 10
+    assert game.bruno_hp == 6 and game.boss_hp == 20
 
 
 @pytest.mark.parametrize("outro", [False, True])
@@ -159,9 +159,9 @@ def test_disconnect_during_either_scene_retries_with_fresh_bruno(outro):
     game, host, guest = fighting()
     if outro:
         summon(game)
-        hit_target(game, 3)
+        hit_target(game, game.bruno_max_hp)
     else:
-        hit_target(game, 5)
+        hit_target(game, game.boss_max_hp // 2)
     game.disconnect(host.id)
     game.disconnect(guest.id)
     assert not host.alive and not guest.alive
@@ -178,10 +178,11 @@ def test_disconnect_during_either_scene_retries_with_fresh_bruno(outro):
 
 def test_snapshot_includes_scene_props_and_room_specific_bruno_health():
     game, _, _ = fighting(bruno_hp=57)
-    hit_target(game, 5)
+    hit_target(game, game.boss_max_hp // 2)
     state = game.snapshot()
     assert state["phase"] == g.CUTSCENE and state["scene"] == "bruno_intro"
     assert state["message"] == g.BRUNO_INTRO_TEXT and state["boss"]["writing"]
-    assert state["bruno"]["hp"] == state["bruno"]["max_hp"] == state["settings"]["bruno_hp"] == 57
+    assert state["bruno"]["hp"] == state["bruno"]["max_hp"] == 114
+    assert state["settings"]["bruno_hp"] == 57
     game.tick(g.BRUNO_INTRO_SECONDS)
     assert game.snapshot()["bruno"]["active"]
