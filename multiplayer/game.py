@@ -7,6 +7,7 @@ import random
 import secrets
 from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal, ROUND_CEILING, localcontext
+from functools import lru_cache
 from itertools import count
 from encounters import Encounter, TimurEncounter, MentorEncounter, ZhukovEncounter, WaveRotation
 from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
@@ -86,6 +87,29 @@ TORPEDO_PIXELS = tuple((col - TORPEDO_NOSE_X, (row - TORPEDO_NOSE_Y) * 2, glyph)
                        for row, line in enumerate(TORPEDO_ART)
                        for col, glyph in enumerate(line) if glyph != " ")
 TORPEDO_RADIUS = max(math.hypot(x, y) for x, y, _ in TORPEDO_PIXELS)
+
+
+@lru_cache(maxsize=256)
+def _torpedo_geometry(angle: float):
+    """Immutable, nose-relative raster and bounds; angles are never quantized."""
+    c, s = math.cos(angle), math.sin(angle)
+    rotate_glyphs = abs(angle % math.tau) > 1e-9
+    line_angles = {"-": 0, "_": 0, "|": math.pi / 2, "/": -math.pi / 4, "\\": math.pi / 4}
+    cells = {}
+    for dx, dy, glyph in TORPEDO_PIXELS:
+        col = math.floor(dx * c - dy * s + .5)
+        row = math.floor((dx * s + dy * c) / 2 + .5)
+        if glyph in line_angles:
+            if rotate_glyphs:
+                glyph = ("-", "\\", "|", "/")[round((line_angles[glyph] + angle) / (math.pi / 4)) % 4]
+        elif glyph == ">":
+            glyph = (">", "v", "<", "^")[round(angle / (math.pi / 2)) % 4]
+        cells[col, row] = glyph
+    raster = tuple((col, row, glyph) for (col, row), glyph in cells.items())
+    bounds = (min(col for col, _, _ in raster), min(row for _, row, _ in raster),
+              max(col for col, _, _ in raster), max(row for _, row, _ in raster))
+    return raster, bounds
+
 
 MAN_W, MAN_H = 21, 17
 MAN_SPEED = 9.0
@@ -351,19 +375,8 @@ class Torpedo:
               angle: float | None = None) -> list[tuple[int, int, str]]:
         x, y = (self.x if x is None else x), (self.y if y is None else y)
         angle = self.angle if angle is None else angle
-        c, s = math.cos(angle), math.sin(angle)
-        cells = {}
-        for dx, dy, glyph in TORPEDO_PIXELS:
-            col = math.floor(x) + math.floor(dx * c - dy * s + .5)
-            row = math.floor(y) + math.floor((dx * s + dy * c) / 2 + .5)
-            if glyph in ("-", "_", "|", "/", "\\"):
-                base = {"-": 0, "_": 0, "|": math.pi / 2, "/": -math.pi / 4, "\\": math.pi / 4}[glyph]
-                if abs(angle % math.tau) > 1e-9:
-                    glyph = ("-", "\\", "|", "/")[round((base + angle) / (math.pi / 4)) % 4]
-            elif glyph == ">":
-                glyph = (">", "v", "<", "^")[round(angle / (math.pi / 2)) % 4]
-            cells[col, row] = glyph
-        return [(col, row, glyph) for (col, row), glyph in cells.items()]
+        col, row = math.floor(x), math.floor(y)
+        return [(col + dx, row + dy, glyph) for dx, dy, glyph in _torpedo_geometry(angle)[0]]
 
 
 def segment_polygon_hit(x: float, y: float, end_x: float, end_y: float,
@@ -1490,26 +1503,48 @@ class Game:
             vy = math.sin(torpedo.angle) * self.settings.mentor_torpedo_speed / 2
             end_x, end_y = torpedo.x + vx * dt, torpedo.y + vy * dt
             alive = self.alive()
+            rotation_travel = TORPEDO_RADIUS * abs(torpedo.angle - old_angle)
+            left, top, right, bottom = _torpedo_geometry(old_angle)[1]
+            # Enclose the entire translation and rotation, including raster rounding.
+            # A sprite point can move at most radius * angle in screen units.
+            pad_x, pad_y = math.ceil(rotation_travel) + 1, math.ceil(rotation_travel / 2) + 1
+            left += math.floor(min(torpedo.x, end_x)) - pad_x
+            right += math.floor(max(torpedo.x, end_x)) + pad_x
+            top += math.floor(min(torpedo.y, end_y)) - pad_y
+            bottom += math.floor(max(torpedo.y, end_y)) + pad_y
+            candidates = []
+            for p in alive:
+                if p.dash_remaining > 0:
+                    continue
+                old_x, old_y = previous.get(p.id, (p.x, p.y))
+                if (right < min(int(old_x), int(p.x)) or
+                        left > max(int(old_x), int(p.x)) + FLY_W - 1 or
+                        bottom < min(int(old_y), int(p.y)) or
+                        top > max(int(old_y), int(p.y)) + FLY_H - 1):
+                    continue
+                candidates.append((p, old_x, old_y))
+            consumed = False
+            if not candidates:
+                if any(0 <= col < W and 0 <= row < H for col, row, _ in torpedo.cells(end_x, end_y)):
+                    torpedo.x, torpedo.y = end_x, end_y
+                    kept.append(torpedo)
+                continue
             player_travel = max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
                                             (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2)
                                  for p in alive), default=0.0)
-            rotation_travel = TORPEDO_RADIUS * abs(torpedo.angle - old_angle)
             steps = max(1, math.ceil((self.settings.mentor_torpedo_speed * dt + player_travel + rotation_travel) * 2))
-            consumed = False
             for i in range(steps + 1):
                 progress = i / steps
                 cells = torpedo.cells(torpedo.x + vx * dt * progress, torpedo.y + vy * dt * progress,
                                       old_angle + (torpedo.angle - old_angle) * progress)
-                for p in alive:
-                    if p.dash_remaining > 0:
-                        continue
-                    old_x, old_y = previous.get(p.id, (p.x, p.y))
-                    px, py = old_x + (p.x - old_x) * progress, old_y + (p.y - old_y) * progress
+                for p, old_x, old_y in candidates:
+                    px = int(old_x + (p.x - old_x) * progress)
+                    py = int(old_y + (p.y - old_y) * progress)
                     for col, row, _ in cells:
-                        r = row - int(py)
+                        r = row - py
                         if 0 <= r < FLY_H:
                             left, right = FLY_ROW_SPANS[r]
-                            if int(px) + left <= col <= int(px) + right:
+                            if px + left <= col <= px + right:
                                 self._damage(p, self.settings.mentor_torpedo_damage, f"IT MENTOR's torpedo hit {p.name}")
                                 consumed = True
                                 break

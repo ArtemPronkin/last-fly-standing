@@ -232,6 +232,66 @@ def test_torpedo_rotation_sweeps_large_tail_between_frames():
     assert player.hp == 99 and not game.torpedoes
 
 
+def test_distant_players_do_not_require_intermediate_torpedo_rasters(monkeypatch):
+    game, group = fighting(4, mentor_torpedo_damage=1)
+    for i, player in enumerate(group):
+        player.x, player.y = (5 if i % 2 else 180), (5 if i < 2 else 50)
+    torpedo = g.Torpedo(100, 30, 0)
+    game.torpedoes = [torpedo]
+    calls = []
+    original_cells = g.Torpedo.cells
+
+    def counted_cells(self, *args, **kwargs):
+        calls.append((args, kwargs))
+        return original_cells(self, *args, **kwargs)
+
+    monkeypatch.setattr(g.Torpedo, "cells", counted_cells)
+    game._move_torpedoes(g.TICK, {})
+    assert all(player.hp == 100 for player in group)
+    assert game.torpedoes == [torpedo]
+    assert torpedo.x == pytest.approx(101.2)
+    # Only the final visible pose is needed; no collision substeps for distant flies.
+    assert len(calls) == 1
+
+
+def test_torpedo_geometry_cache_keeps_positions_angles_and_snapshots_fresh():
+    game, _ = fighting()
+    torpedo = g.Torpedo(100.9, 30.9, 0)
+    game.torpedoes = [torpedo]
+    initial = game.snapshot()["mentor"]["torpedoes"][0]
+    torpedo.x, torpedo.y = 102.1, 29.1
+    moved = game.snapshot()["mentor"]["torpedoes"][0]
+    assert moved == [(x + 2, y - 1, glyph) for x, y, glyph in initial]
+    torpedo.angle = math.pi / 2
+    rotated = torpedo.cells()
+    assert (102, 29, "v") in rotated
+    assert rotated != moved
+    # Neither another instance nor a caller changing a returned list owns the cache.
+    rotated.clear()
+    assert g.Torpedo(100.9, 30.9, 0).cells() == initial
+    assert (102, 29, "v") in game.snapshot()["mentor"]["torpedoes"][0]
+
+
+@pytest.mark.parametrize("angle", [0, math.pi / 2, math.pi, -math.pi / 2, .37, -2.1])
+def test_torpedo_broad_phase_keeps_hull_edge_contacts_at_fractional_positions(angle):
+    game, (player,) = fighting(mentor_torpedo_damage=7)
+    torpedo = g.Torpedo(100.99, 30.01, angle)
+    # Touch a far hull cell with the occupied edge of a fly, away from the nose.
+    col, row, _ = max(torpedo.cells(), key=lambda cell: math.hypot(cell[0] - 100, (cell[1] - 30) * 2))
+    player.x, player.y = col - g.FLY_W + 1 + .99, row + .01
+    game.torpedoes = [torpedo]
+    game._move_torpedoes(0, {})
+    assert player.hp == 93 and not game.torpedoes
+
+
+def test_zero_damage_torpedo_is_consumed_by_first_fly():
+    game, (player,) = fighting(mentor_torpedo_damage=0)
+    player.x, player.y = 78, 18
+    game.torpedoes = [g.Torpedo(110, 20, 0)]
+    game._move_torpedoes(0, {})
+    assert player.hp == 100 and not game.torpedoes
+
+
 def test_health_bursts_cross_exact_thresholds_once_and_reset_after_restart():
     game, (player,) = fighting(mentor_hp=300)
     for threshold, remaining in enumerate((240, 180, 120, 60), 1):
