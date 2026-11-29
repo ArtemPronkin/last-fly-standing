@@ -20,7 +20,7 @@ function setup() {
     settings: {boss_type: "waves", wave_boss_hp_growth: 20, player_hp: 3, attack_cooldown: .5}};
   const context = vm.createContext({state, myId: 1, settingsPending: false, $,
     document: {createElement: element, querySelectorAll: () => []},
-    playerColor: () => "green", closeSettings() {}, SETTING_FIELDS: {boss_type: "settingBossType"}});
+    playerColor: () => "green", updateClassUi() {}, closeSettings() {}, SETTING_FIELDS: {boss_type: "settingBossType"}});
   const update = vm.runInContext(html.slice(html.indexOf("function healthText("), html.indexOf("function resize(")) + ";updateUi", context);
   return {state, $, update};
 }

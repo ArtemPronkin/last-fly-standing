@@ -1,6 +1,7 @@
 *
 !app.py
 !game.py
+!fly_classes.py
 !pickups.py
 !encounters.py
 !zhukov.py
