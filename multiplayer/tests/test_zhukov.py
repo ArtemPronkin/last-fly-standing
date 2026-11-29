@@ -496,3 +496,54 @@ def test_interview_separation_avoids_obstacle_at_nearest_boss_edge():
                 o["y"] - g.FLY_H < player.y < o["y"] + o["h"])
     assert not (game.man_x - g.FLY_W < player.x < game.man_x + g.ZHUKOV_W and
                 game.man_y - g.FLY_H < player.y < game.man_y + g.ZHUKOV_H)
+
+
+@pytest.mark.parametrize("start,vx", [(10, 160), (80, -100), (45, 100)])
+def test_player_shots_cannot_tunnel_through_obstacles(start, vx):
+    game, _ = fighting()
+    game.man_x, game.man_y = 100, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.balls = [g.Ball(start, 27, vx, 0, 0)]
+    game._move_balls(1)
+    assert not game.balls
+    assert game.boss_hp == game.boss_max_hp
+
+
+def test_shot_hits_first_boss_before_obstacle_and_can_miss_obstacle():
+    game, _ = fighting()
+    game.zhukov_obstacles = [{"x": 70, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.man_x, game.man_y = 40, 20
+    game.balls = [g.Ball(10, 27, 150, 0, 0)]
+    game._move_balls(1)
+    assert game.boss_hp == game.boss_max_hp - 1 and not game.balls
+    game.man_x, game.man_y = 120, 20
+    game.balls = [g.Ball(10, 24, 150, 0, 0)]
+    game._move_balls(1)
+    assert game.boss_hp == game.boss_max_hp - 2 and not game.balls
+
+
+def test_shot_prefers_obstacle_on_equal_contact_with_boss():
+    game, _ = fighting()
+    game.man_x, game.man_y = 40, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.balls = [g.Ball(10, 27, 100, 0, 0)]
+    game._move_balls(1)
+    assert game.boss_hp == game.boss_max_hp and not game.balls
+
+
+def test_eye_lasers_stop_at_obstacle_and_do_not_damage_boss_behind_it():
+    game, (player,) = fighting(eye_laser_dps=20)
+    game.man_x, game.man_y = 100, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    player.x, player.y = 10, 26
+    player.effects["eye_laser"] = g.Effect(game.elapsed + 10)
+    assert game.set_fire(player.id, True, 180, 26.5)
+    rays = game._player_laser_rays(player)
+    assert all(end == pytest.approx((40, 26.5)) and target is None for _, end, target in rays)
+    assert all(end[0] == pytest.approx(40) for _, end in game.snapshot()["players"][0]["laser_rays"])
+    game.tick(.2)
+    assert game.boss_hp == game.boss_max_hp
+    game.zhukov_obstacles.clear()
+    assert game.set_fire(player.id, True, 180, 26.5)
+    game.tick(.2)
+    assert game.boss_hp == game.boss_max_hp - 4

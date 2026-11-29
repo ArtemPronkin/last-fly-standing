@@ -1840,13 +1840,25 @@ class Game:
             self.boss_hit = .12
             self.encounter.on_hit(self)
 
+    def _obstacle_hit(self, x, y, end_x, end_y):
+        """Return the first contact with a solid arena obstacle, if any."""
+        hits = []
+        for obstacle in self.zhukov_obstacles:
+            ox, oy, width, height = (obstacle[key] for key in ("x", "y", "w", "h"))
+            shape = ((0, 0), (width, 0), (width, height), (0, height))
+            t = segment_polygon_hit(x - ox, y - oy, end_x - ox, end_y - oy, shape)
+            if t is not None:
+                hits.append(t)
+        return min(hits, default=None)
+
     def _player_laser_rays(self, player, position=None, boss_positions=None):
         rays = []
         px, py = position if position is not None else (player.x, player.y)
         for dx in (2.5, 4.5):
             eye = px + dx, py + .5
             end = laser_endpoint(eye, player.fire_aim)
-            hits = []
+            obstacle_hit = self._obstacle_hit(*eye, *end)
+            hits = [(obstacle_hit, None)] if obstacle_hit is not None else []
             for target, (active, (bx, by), shape) in self._boss_shapes().items():
                 if active:
                     if boss_positions is not None:
@@ -1856,7 +1868,7 @@ class Game:
                         hits.append((t, target))
             target = None
             if hits:
-                t, target = min(hits)
+                t, target = min(hits, key=lambda hit: hit[0])
                 end = (eye[0] + (end[0] - eye[0]) * t, eye[1] + (end[1] - eye[1]) * t)
             rays.append((eye, end, target))
         return rays
@@ -1907,7 +1919,8 @@ class Game:
                 break
             new_x, new_y = ball.x + ball.vx * dt, ball.y + ball.vy * dt
             # Relative segments also catch bosses crossing the shot between frames.
-            hits = []
+            obstacle_hit = self._obstacle_hit(ball.x, ball.y, new_x, new_y)
+            hits = [(obstacle_hit, None)] if obstacle_hit is not None else []
             for name, active, previous, current, shape in (
                 ("boss", self.boss_hp > 0, previous_man, (self.man_x, self.man_y), man_shape),
                 ("bruno", self.bruno_active, previous_bruno, (self.bruno_x, self.bruno_y), bruno_shape),
@@ -1918,10 +1931,11 @@ class Game:
                     if hit is not None:
                         hits.append((hit, name))
             if hits:
-                target = min(hits)[1]
-                self._damage_boss(target, 1)
-                if self.phase != PLAYING:
-                    return
+                target = min(hits, key=lambda hit: hit[0])[1]
+                if target is not None:
+                    self._damage_boss(target, 1)
+                    if self.phase != PLAYING:
+                        return
             elif 0 <= new_x < W and 0 <= new_y < H:
                 ball.x, ball.y = new_x, new_y
                 kept.append(ball)
