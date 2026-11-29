@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
+
+from fly_classes import class_catalog
 
 UPGRADING = "upgrading"
 BALL_SPEED = 70.0
@@ -54,12 +57,22 @@ ADDITIONS = {
 class PlayerSettings:
     """A personal view over room settings; never mutates the shared balance."""
     def __init__(self, base, ranks):
-        self.base, self.ranks = base, ranks
+        self.base, self.ranks = base, dict(ranks)
+
+    @cached_property
+    def classes(self):
+        return {hero["id"]: hero for hero in class_catalog(self)}
 
     def __getattr__(self, key):
-        value = {"normal_damage": 1, "attack_rate": 1 / self.base.attack_cooldown,
-                 "ball_speed": BALL_SPEED}.get(key)
-        if value is None:
+        if key.startswith("_"):
+            raise AttributeError(key)
+        if key == "normal_damage":
+            value = 1
+        elif key == "attack_rate":
+            value = 1 / self.base.attack_cooldown
+        elif key == "ball_speed":
+            value = BALL_SPEED
+        else:
             value = getattr(self.base, key)
         if key in MULTIPLIERS:
             card, factor = MULTIPLIERS[key]
@@ -71,12 +84,18 @@ class PlayerSettings:
             value = 360
         if key == "armored_barrier_duration":
             value += 2 * max(0, self.ranks.get("wide_barrier", 0) - 1)
+        setattr(self, key, value)
         return value
 
 
 class ProgressionRules:
     def _player_settings(self, player):
-        return PlayerSettings(self.settings, player.bonuses)
+        cached = player._settings_cache
+        # RoomSettings is immutable. Bonuses also change through reset/fixtures,
+        # so compare their contents rather than relying on choose_reward alone.
+        if cached is None or cached.base is not self.settings or cached.ranks != player.bonuses:
+            cached = player._settings_cache = PlayerSettings(self.settings, player.bonuses)
+        return cached
 
     def _card_snapshot(self, player, card_id):
         card = CARDS[card_id]

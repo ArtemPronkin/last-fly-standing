@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 import game as g
 from pickups import Effect, UPGRADES
 from progression import CARDS
+import progression
 from reward_helpers import choose_rewards
 
 
@@ -242,3 +243,52 @@ def test_training_has_no_cards_and_room_balance_stays_unchanged():
     game.phase = g.PLAYING
     game._finish_encounter()
     assert game.phase == g.MATCH_OVER and game._rewards_snapshot(p) is None
+
+
+def test_combat_reuses_class_descriptions_and_refreshes_only_changed_player(monkeypatch):
+    game, (host, guest) = fighting()
+    builds = []
+    original = progression.class_catalog
+
+    def catalog(settings):
+        builds.append(settings)
+        return original(settings)
+
+    monkeypatch.setattr(progression, "class_catalog", catalog)
+    before = game.snapshot()
+    for _ in range(30):
+        game.attack(host.id, game.man_x + 5, game.man_y + 5)
+        game.tick(g.TICK)
+        assert game.snapshot()["players"][0]["class_info"] == before["players"][0]["class_info"]
+    assert len(builds) == 2, "unchanged descriptions must not be rebuilt at 30 Hz"
+
+    host.bonuses["long_run"] = 1
+    host.bonuses["heavy_caliber"] = 2
+    after = game.snapshot()
+    assert len(builds) == 3
+    assert after["players"][0]["class_info"] != before["players"][0]["class_info"]
+    assert after["players"][1]["class_info"] == before["players"][1]["class_info"]
+    assert game._player_settings(host).normal_damage == pytest.approx(1.21)
+    assert game._player_settings(guest).normal_damage == 1
+
+
+def test_personal_cache_tracks_room_settings_class_changes_and_new_attempt():
+    game, (host,) = fighting(players=1)
+    host.bonuses.update(heavy_caliber=2, quick_feet=1, long_run=2)
+    old = game.snapshot()["players"][0]
+    game._end_defeat()
+    assert game.update_settings(host.id, {"attack_cooldown": .25, "ace_run_duration": 7}) is None
+    updated = game.snapshot()["players"][0]
+    assert updated["attack_cooldown"] == pytest.approx(.25 / 1.08)
+    assert updated["class_info"] != old["class_info"]
+    assert game._player_settings(host).ace_run_duration == 9
+    assert game.select_class(host.id, "queen") is None
+    assert game.snapshot()["players"][0]["class_info"]["id"] == "queen"
+    assert game.start(host.id)
+    assert game._player_settings(host).normal_damage == 1
+    assert game._player_settings(host).ace_run_duration == 7
+    assert game.snapshot()["players"][0]["attack_cooldown"] == .25
+
+    other, (outsider,) = fighting(players=1)
+    assert other._player_settings(outsider).attack_rate == 2
+    assert other._player_settings(outsider).ace_run_duration == g.RoomSettings().ace_run_duration
