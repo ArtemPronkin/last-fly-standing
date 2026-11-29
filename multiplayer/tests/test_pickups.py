@@ -121,6 +121,63 @@ def test_shield_not_in_mentor_drop_pool_and_registry_can_be_extended(monkeypatch
     assert kinds == {key for key, upgrade in UPGRADES.items() if upgrade.available(game)}
 
 
+def test_umbrella_spawn_pool_tracks_bruno_including_final():
+    game, player = fighting()
+    umbrella = UPGRADES["umbrella"]
+    assert not umbrella.available(game)
+    game.bruno_active = True
+    assert umbrella.available(game)
+    game.final_phase = True
+    assert umbrella.available(game)
+    game.bruno_hp = 0
+    assert not umbrella.available(game)
+    game.bruno_hp = 1
+    game.bruno_active = False
+    assert not umbrella.available(game)
+    game.boss_type = "mentor"
+    game.bruno_active = True
+    assert not umbrella.available(game)
+
+
+def test_umbrella_protects_only_owner_from_bruno_lasers_and_refreshes():
+    game, player = fighting()
+    guest = game.add_player("Guest")
+    guest.alive, guest.hp = True, guest.max_hp
+    guest.x, guest.y = player.x, player.y
+    game.bruno_active = True
+    game.bruno_laser_cooldown = 100
+    grant(game, player, "umbrella")
+    effect = player.effects["umbrella"]
+    assert effect.expires_at == pytest.approx(game.elapsed + 15)
+    assert game.snapshot()["players"][0]["effects"][0]["icon"] == "☂️"
+    aim = player.center
+    game._damage_bruno_lasers((aim, aim), {})
+    assert player.hp == player.max_hp and guest.hp == guest.max_hp - 1
+    assert player.id not in game.bruno_laser_hit_players
+    assert game._damage(player, 1, "arrow")
+    game.tick(.1)
+    grant(game, player, "umbrella")
+    assert player.effects["umbrella"].expires_at > effect.expires_at
+    game.elapsed = player.effects["umbrella"].expires_at
+    game._damage_bruno_lasers((aim, aim), {})
+    assert player.hp == player.max_hp - 1
+    game.elapsed += .01
+    game._damage_bruno_lasers((aim, aim), {})
+    assert player.hp == player.max_hp - 2
+
+
+def test_umbrella_timer_pauses_in_cutscene_and_clears_on_death():
+    game, player = fighting()
+    grant(game, player, "umbrella")
+    remaining = player.effects["umbrella"].expires_at - game.elapsed
+    game._begin_scene("bruno_intro")
+    game.tick(1)
+    assert player.effects["umbrella"].expires_at - game.elapsed == remaining
+    game.phase = g.PLAYING
+    game._damage(player, player.hp, "test")
+    assert not player.effects
+
+
 def aim_at_boss(game, player):
     player.x, player.y = 10, game.man_y + 3
     return game.man_x + game.boss_size[0] / 2, game.man_y + 4

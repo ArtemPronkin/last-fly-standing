@@ -18,6 +18,9 @@ from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
 
 W, H = 200, 60
 TICK = 1 / 30
+ZHUKOV_OBSTACLE_LABELS = ("Яндекс.Практикум", "Skillbox", "Java Роадмап")
+ZHUKOV_OBSTACLE_W, ZHUKOV_OBSTACLE_H = 19, 5
+ZHUKOV_OBSTACLE_SLOTS = tuple((x, y) for x in (4, 65, 115, 180) for y in (10, 21, 40, 53))
 
 MIN_PLAYERS = 1
 PLAYER_MAX_HP = 3
@@ -204,6 +207,7 @@ class RoomSettings:
     nuke_damage_percent: float = 20.0
     wave_boss_hp_growth: float = 20.0
     zhukov_hp: int = 300
+    zhukov_obstacle_count: int = 3
     zhukov_speed: float = 18.0
     zhukov_book_radius: float = 24.0
     zhukov_book_damage: int = 1
@@ -262,7 +266,7 @@ class RoomSettings:
             "shield_duration": (.1, 120), "eye_laser_duration": (.1, 120),
             "eye_laser_dps": (0, 10000), "nuke_damage_percent": (0, 100),
             "wave_boss_hp_growth": (0, 100),
-            "zhukov_hp": (1, 10000), "zhukov_speed": (0, 200),
+            "zhukov_hp": (1, 10000), "zhukov_obstacle_count": (0, 16), "zhukov_speed": (0, 200),
             "zhukov_book_radius": (1, 80), "zhukov_book_damage": (0, 10000),
             "zhukov_stun_duration": (0, 5), "zhukov_book_cooldown": (.1, 30),
             "zhukov_stage_duration": (1, 300), "zhukov_heal_percent": (0, 100),
@@ -319,7 +323,7 @@ class RoomSettings:
             if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
                 raise ValueError("Setting outside allowed range")
             if key in ("fire_damage", "lightning_chain_damage", "revive_hp",
-                       "zhukov_hp", "zhukov_book_damage", "zhukov_question_damage", "zhukov_keyboard_damage",
+                       "zhukov_hp", "zhukov_obstacle_count", "zhukov_book_damage", "zhukov_question_damage", "zhukov_keyboard_damage",
                        "mentor_hp", "mentor_beam_damage", "mentor_torpedo_damage",
                        "player_hp", "boss_hp", "bruno_hp", "arrow_damage",
                        "tongue_damage", "mouth_damage", "laser_damage", "turnstile_damage", "arrow_ramp_seconds"):
@@ -572,6 +576,7 @@ class Game:
             player.fire_until = 0.0
         self.boss_type = boss_type or (next(iter(ENCOUNTERS)) if self.settings.boss_type == "waves"
                                        else self.settings.boss_type)
+        self.zhukov_obstacles = []
         self.questions: list[TheoryQuestion] = []
         self.flying_keyboards: list[FlyingKeyboard] = []
         self.zhukov_state = "preparation"
@@ -886,6 +891,12 @@ class Game:
                        else (boss_start_x - FLY_W) / 2)
                 p.y = float(round((i + 0.5) * H / len(group) - FLY_H / 2))
                 p.y = max(0.0, min(H - FLY_H, p.y))
+        if boss_type == "zhukov":
+            slots = self.rng.sample(ZHUKOV_OBSTACLE_SLOTS, self.settings.zhukov_obstacle_count)
+            self.zhukov_obstacles = [{"x": x, "y": y, "w": ZHUKOV_OBSTACLE_W,
+                                      "h": ZHUKOV_OBSTACLE_H,
+                                      "label": self.rng.choice(ZHUKOV_OBSTACLE_LABELS), "style": i % 2}
+                                     for i, (x, y) in enumerate(slots)]
         self.phase = COUNTDOWN
         self.timer = COUNTDOWN_SECONDS
         self.message = ""
@@ -1210,7 +1221,10 @@ class Game:
             angle = abs((b - a + math.pi) % (2 * math.pi) - math.pi)
             beam_travel = max(beam_travel, math.hypot(W, H * 2) * angle)
         for p in self.alive():
-            if p.id in self.bruno_laser_hit_players or p.dash_remaining > 0:
+            umbrella = p.effects.get("umbrella")
+            # This step ends at an effect boundary; protection lasts throughout it.
+            if (p.id in self.bruno_laser_hit_players or p.dash_remaining > 0 or
+                    (umbrella is not None and umbrella.expires_at >= self.elapsed - 1e-9)):
                 continue
             x, y = previous.get(p.id, (p.x, p.y))
             # Sample simultaneous player and beam movement at sub-cell spacing.
@@ -1391,6 +1405,9 @@ class Game:
             self._finish_encounter()
             return
         self.zhukov_state = "interview" if scene == "zhukov_drink" else "preparation"
+        if self.zhukov_state == "interview":
+            for player in self.alive():
+                self._separate_zhukov_fly(player)
         self.zhukov_book_cooldown = 0.0
         if scene == "zhukov_return" and self.alive():
             x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
@@ -1801,7 +1818,35 @@ class Game:
                 kept.append(torpedo)
         self.torpedoes = kept
 
+    def _separate_zhukov_fly(self, p: Player) -> None:
+        """Move a fly caught inside at the start of the interview to the nearest free edge."""
+        left, right = self.man_x - FLY_W, self.man_x + ZHUKOV_W
+        top, bottom = self.man_y - FLY_H, self.man_y + ZHUKOV_H
+        if not (left < p.x < right and top < p.y < bottom):
+            return
+        # The boss can move over obstacles during preparation. Search edges of
+        # both the portrait and obstacles so separation never embeds a fly.
+        xs = {p.x, left, right, 0, W - FLY_W}
+        ys = {p.y, top, bottom, 0, H - FLY_H}
+        for obstacle in self.zhukov_obstacles:
+            xs.update((obstacle["x"] - FLY_W, obstacle["x"] + obstacle["w"]))
+            ys.update((obstacle["y"] - FLY_H, obstacle["y"] + obstacle["h"]))
+        def free(x, y):
+            if not (0 <= x <= W - FLY_W and 0 <= y <= H - FLY_H):
+                return False
+            if left < x < right and top < y < bottom:
+                return False
+            return all(not (o["x"] - FLY_W < x < o["x"] + o["w"] and
+                           o["y"] - FLY_H < y < o["y"] + o["h"])
+                       for o in self.zhukov_obstacles)
+        candidates = ((math.hypot(x - p.x, (y - p.y) * 2), x, y)
+                      for x in xs for y in ys if free(x, y))
+        _, p.x, p.y = min(candidates)
+
     def _move_flies(self, dt: float) -> None:
+        solids = [(o["x"], o["y"], o["w"], o["h"]) for o in self.zhukov_obstacles]
+        if self.boss_type == "zhukov" and self.zhukov_state == "interview":
+            solids.append((self.man_x, self.man_y, ZHUKOV_W, ZHUKOV_H))
         for p in self.alive():
             if p.stunned_until > 0 and p.stunned_until > self.elapsed - dt + 1e-9:
                 continue
@@ -1814,8 +1859,21 @@ class Game:
             for _ in range(steps):
                 if not p.alive:
                     break
-                p.x = max(0.0, min(W - FLY_W, p.x + vx * dt / steps))
-                p.y = max(0.0, min(H - FLY_H, p.y + vy * dt / steps))
+                new_x = max(0.0, min(W - FLY_W, p.x + vx * dt / steps))
+                new_y = max(0.0, min(H - FLY_H, p.y + vy * dt / steps))
+                for x, y, width, height in solids:
+                    left, right = x - FLY_W, x + width
+                    top, bottom = y - FLY_H, y + height
+                    if top < p.y < bottom:
+                        if p.x <= left < new_x: new_x = left
+                        elif p.x >= right > new_x: new_x = right
+                for x, y, width, height in solids:
+                    left, right = x - FLY_W, x + width
+                    top, bottom = y - FLY_H, y + height
+                    if left < new_x < right:
+                        if p.y <= top < new_y: new_y = top
+                        elif p.y >= bottom > new_y: new_y = bottom
+                p.x, p.y = new_x, new_y
                 self._eat_at_mouth(p)
 
     def _eat_at_mouth(self, p: Player) -> None:
@@ -1900,9 +1958,21 @@ class Game:
             self.boss_hit = .12
             self.encounter.on_hit(self)
 
+    def _obstacle_hit(self, x, y, end_x, end_y):
+        """Return the first contact with a solid arena obstacle, if any."""
+        hits = []
+        for obstacle in self.zhukov_obstacles:
+            ox, oy, width, height = (obstacle[key] for key in ("x", "y", "w", "h"))
+            shape = ((0, 0), (width, 0), (width, height), (0, height))
+            t = segment_polygon_hit(x - ox, y - oy, end_x - ox, end_y - oy, shape)
+            if t is not None:
+                hits.append(t)
+        return min(hits, default=None)
+
     def _cast_weapon_ray(self, eye, aim, boss_positions=None):
         end = laser_endpoint(eye, aim)
-        hits = []
+        obstacle_hit = self._obstacle_hit(*eye, *end)
+        hits = [(obstacle_hit, None)] if obstacle_hit is not None else []
         for target, (active, (bx, by), shape) in self._boss_shapes().items():
             if active:
                 if boss_positions is not None:
@@ -1912,7 +1982,7 @@ class Game:
                     hits.append((t, target))
         target = None
         if hits:
-            t, target = min(hits)
+            t, target = min(hits, key=lambda hit: hit[0])
             end = (eye[0] + (end[0] - eye[0]) * t, eye[1] + (end[1] - eye[1]) * t)
         return eye, end, target
 
@@ -1987,6 +2057,10 @@ class Game:
         self._resolve_round()
 
     def _pickup_position_free(self, x, y):
+        if any(o["x"] - PICKUP_RADIUS <= x <= o["x"] + o["w"] + PICKUP_RADIUS and
+               o["y"] - PICKUP_RADIUS / 2 <= y <= o["y"] + o["h"] + PICKUP_RADIUS / 2
+               for o in self.zhukov_obstacles):
+            return False
         for active, (bx, by), shape in self._boss_shapes().values():
             if active and segment_polygon_hit(x - bx, y - by, x - bx, y - by, shape) is not None:
                 return False
@@ -2028,7 +2102,8 @@ class Game:
                 break
             new_x, new_y = ball.x + ball.vx * dt, ball.y + ball.vy * dt
             # Relative segments also catch bosses crossing the shot between frames.
-            hits = []
+            obstacle_hit = self._obstacle_hit(ball.x, ball.y, new_x, new_y)
+            hits = [(obstacle_hit, None)] if obstacle_hit is not None else []
             for name, active, previous, current, shape in (
                 ("boss", self.boss_hp > 0, previous_man, (self.man_x, self.man_y), man_shape),
                 ("bruno", self.bruno_active, previous_bruno, (self.bruno_x, self.bruno_y), bruno_shape),
@@ -2039,12 +2114,13 @@ class Game:
                     if hit is not None:
                         hits.append((hit, name))
             if hits:
-                target = min(hits)[1]
-                self._damage_boss(target, ball.damage, ball.owner_id)
-                if self.phase != PLAYING:
-                    return
-                if ball.kind == "fire":
-                    self.pickups.ignite(self, target, ball.owner_id)
+                target = min(hits, key=lambda hit: hit[0])[1]
+                if target is not None:
+                    self._damage_boss(target, ball.damage, ball.owner_id)
+                    if self.phase != PLAYING:
+                        return
+                    if ball.kind == "fire":
+                        self.pickups.ignite(self, target, ball.owner_id)
             elif 0 <= new_x < W and 0 <= new_y < H:
                 ball.x, ball.y = new_x, new_y
                 kept.append(ball)
@@ -2412,7 +2488,8 @@ class Game:
                                  "particles": [{"x": x, "y": y,
                                                 "progress": max(0.0, min(1.0, (self.elapsed - at) / MENTOR_MONEY_PARTICLE_SECONDS))}
                                                for x, y, at in self.mentor_money_particles]}},
-            "zhukov": {"state": self.zhukov_state, "stage_timer": round(self.zhukov_stage_timer, 3),
+            "zhukov": {"obstacles": [dict(o) for o in self.zhukov_obstacles],
+                       "state": self.zhukov_state, "stage_timer": round(self.zhukov_stage_timer, 3),
                        "blush": self.zhukov_blush > 0,
                        "typing": "log.info()" if int(self.elapsed * 6) % 2 == 0 else "sout",
                        "scene_progress": max(0.0, min(1.0, 1 - self.timer / (

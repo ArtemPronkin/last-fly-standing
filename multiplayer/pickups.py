@@ -61,6 +61,7 @@ class Upgrade:
     icon: str
     duration_setting: str = ""
     encounters: tuple[str, ...] = ()
+    duration: float = 0.0
     weapon: bool = False
     weight_setting: str = ""
 
@@ -85,6 +86,11 @@ class Heart(Upgrade):
 
 class Shield(Upgrade):
     pass
+
+
+class Umbrella(Upgrade):
+    def available(self, game):
+        return game.boss_type == "timur" and game.bruno_active and game.bruno_hp > 0
 
 
 class BeamWeapon(Upgrade):
@@ -210,6 +216,7 @@ UPGRADES = {
     "shield": Shield("Щит", "🛡️", "shield_duration", ("timur", "zhukov")),
     "eye_laser": EyeLasers("Лазеры из глаз", "👁️", "eye_laser_duration", weapon=True),
     "nuke": Nuke("Ядерка", "💣"),
+    "umbrella": Umbrella("Зонтик", "☂️", duration=15.0),
     "swarm": Upgrade("Рой", "🦟", "swarm_duration"),
     "fire": Upgrade("Поджигатель", "🔥", "fire_duration", weapon=True),
     "lightning": Lightning("Цепная молния", "⚡", "lightning_duration", weapon=True),
@@ -292,12 +299,14 @@ class PickupSystem:
                     continue
                 if game.phase != "playing":
                     return
-                if upgrade.duration_setting:
+                duration = (getattr(game.settings, upgrade.duration_setting)
+                            if upgrade.duration_setting else upgrade.duration)
+                if duration:
                     if upgrade.weapon:
                         for kind in WEAPON_UPGRADES:
                             player.effects.pop(kind, None)
                         player.fire_until = 0.0
-                    player.effects[item.kind] = Effect(game.elapsed + getattr(game.settings, upgrade.duration_setting))
+                    player.effects[item.kind] = Effect(game.elapsed + duration)
                 game._post(f"{player.name}: {upgrade.icon} {upgrade.name}")
                 if game.phase != "playing":
                     return

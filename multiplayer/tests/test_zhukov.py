@@ -18,7 +18,7 @@ def fighting(players=1, **settings):
     game = g.Game(random.Random(17))
     group = [game.add_player(f"P{i}") for i in range(players)]
     assert game.update_settings(group[0].id, {"boss_type": "zhukov", "player_hp": 100,
-        "zhukov_speed": 0, "zhukov_question_damage": 0, "zhukov_keyboard_damage": 0} | settings) is None
+        "zhukov_speed": 0, "zhukov_obstacle_count": 0, "zhukov_question_damage": 0, "zhukov_keyboard_damage": 0} | settings) is None
     assert game.start(group[0].id)
     game.tick(g.COUNTDOWN_SECONDS)
     game.zhukov_question_timer = 1000
@@ -116,6 +116,65 @@ def test_interview_types_without_walking_then_throws_at_farthest_player():
     assert keyboard.vx < 0 and keyboard.vy < 0
     assert keyboard.vx * (far.center[1] - keyboard.y) == pytest.approx(keyboard.vy * (far.center[0] - keyboard.x))
     assert math.hypot(keyboard.vx, keyboard.vy * 2) == pytest.approx(60)
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top", "bottom"])
+@pytest.mark.parametrize("dashing", [False, True])
+def test_interview_blocks_fly_and_dash_on_every_side(side, dashing):
+    game, (player,) = fighting(player_speed=200, dash_distance=100)
+    game.zhukov_state = "interview"
+    x, y = game.man_x, game.man_y
+    positions = {
+        "left": (x - g.FLY_W - 2, y + 5, 1, 0, x - g.FLY_W),
+        "right": (x + g.ZHUKOV_W + 2, y + 5, -1, 0, x + g.ZHUKOV_W),
+        "top": (x + 5, y - g.FLY_H - 2, 0, 1, y - g.FLY_H),
+        "bottom": (x + 5, y + g.ZHUKOV_H + 2, 0, -1, y + g.ZHUKOV_H),
+    }
+    player.x, player.y, dx, dy, boundary = positions[side]
+    game.set_input(player.id, dx, dy)
+    if dashing:
+        assert game.dash(player.id)
+    hp = player.hp
+    game.tick(.3)
+    assert (player.x if dx else player.y) == pytest.approx(boundary)
+    assert player.hp == hp
+
+
+def test_interview_slides_along_edge_and_preparation_remains_passable():
+    game, (player,) = fighting(player_speed=100)
+    player.x, player.y = game.man_x - g.FLY_W, game.man_y + 4
+    game.zhukov_state = "interview"
+    game.set_input(player.id, 1, 1)
+    old_y = player.y
+    game.tick(.1)
+    assert player.x == pytest.approx(game.man_x - g.FLY_W)
+    assert player.y > old_y
+    game.zhukov_state = "preparation"
+    game.set_input(player.id, 1, 0)
+    game.tick(.1)
+    assert player.x > game.man_x - g.FLY_W
+
+
+def test_interview_transition_moves_overlapping_flies_to_nearest_available_edge():
+    game, (player,) = fighting(zhukov_stage_duration=1, zhukov_book_damage=0)
+    player.x, player.y = game.man_x + 1, game.man_y + 5
+    hp = player.hp
+    game.tick(1)
+    assert game.scene == "zhukov_drink"
+    game.tick(g.DRINK_SECONDS)
+    assert game.zhukov_state == "interview"
+    assert player.x == pytest.approx(game.man_x - g.FLY_W)
+    assert player.hp == hp
+
+
+def test_interview_separation_stays_inside_arena_when_boss_is_at_edge():
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 0, 0
+    player.x, player.y = 1, 1
+    game._separate_zhukov_fly(player)
+    assert player.x == g.ZHUKOV_W and player.y == 1
+    assert 0 <= player.x <= g.W - g.FLY_W
+    assert 0 <= player.y <= g.H - g.FLY_H
 
 
 def test_book_stuns_for_exact_duration_blocks_actions_then_movement_resumes():
@@ -375,3 +434,163 @@ def test_full_settings_payload_fits_and_zhukov_is_isolated_between_rooms():
             assert ROOMS[code].game.boss_max_hp == 800
         ROOMS[code].task.cancel()
         ROOMS[other].task.cancel()
+
+
+@pytest.mark.parametrize("count", [0, 1, 16])
+def test_obstacles_are_created_per_zhukov_wave_and_reset(count):
+    game = g.Game(random.Random(17))
+    players = [game.add_player(str(i)) for i in range(10)]
+    assert game.update_settings(players[0].id, {"boss_type": "zhukov", "zhukov_obstacle_count": count}) is None
+    assert game.start(players[0].id)
+    obstacles = game.snapshot()["zhukov"]["obstacles"]
+    assert len(obstacles) == count
+    assert len({(o["x"], o["y"]) for o in obstacles}) == count
+    for o in obstacles:
+        assert o["label"] in g.ZHUKOV_OBSTACLE_LABELS
+        assert not game._pickup_position_free(o["x"] + o["w"] / 2, o["y"] + o["h"] / 2)
+        for p in players:
+            assert not (o["x"] - g.FLY_W < p.x < o["x"] + o["w"] and
+                        o["y"] - g.FLY_H < p.y < o["y"] + o["h"])
+    game._clear_arena("mentor")
+    assert game.snapshot()["zhukov"]["obstacles"] == []
+
+
+@pytest.mark.parametrize("bad", [-1, 17, 1.5, True])
+def test_obstacle_count_rejects_invalid_values(bad):
+    game = g.Game()
+    player = game.add_player("host")
+    assert game.update_settings(player.id, {"zhukov_obstacle_count": bad}) == "invalid"
+    assert game.settings.zhukov_obstacle_count == 3
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top", "bottom"])
+@pytest.mark.parametrize("dashing", [False, True])
+def test_obstacle_blocks_full_fly_path_during_movement_and_dash(side, dashing):
+    game, (player,) = fighting(zhukov_obstacle_count=1, player_speed=200, dash_distance=100)
+    o = {"x": 40, "y": 10, "w": 19, "h": 5, "label": "Skillbox", "style": 0}
+    game.zhukov_obstacles = [o]
+    positions = {
+        "left": (o["x"] - g.FLY_W - 2, o["y"], 1, 0, o["x"] - g.FLY_W),
+        "right": (o["x"] + o["w"] + 2, o["y"], -1, 0, o["x"] + o["w"]),
+        "top": (o["x"], o["y"] - g.FLY_H - 2, 0, 1, o["y"] - g.FLY_H),
+        "bottom": (o["x"], o["y"] + o["h"] + 2, 0, -1, o["y"] + o["h"]),
+    }
+    player.x, player.y, dx, dy, boundary = positions[side]
+    game.set_input(player.id, dx, dy)
+    if dashing:
+        assert game.dash(player.id)
+    hp = player.hp
+    game._move_flies(.3)
+    assert (player.x if dx else player.y) == pytest.approx(boundary)
+    assert player.hp == hp
+
+
+def test_interview_separation_avoids_obstacle_at_nearest_boss_edge():
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 60, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 20, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    player.x, player.y = 61, 21
+    game._separate_zhukov_fly(player)
+    o = game.zhukov_obstacles[0]
+    assert not (o["x"] - g.FLY_W < player.x < o["x"] + o["w"] and
+                o["y"] - g.FLY_H < player.y < o["y"] + o["h"])
+    assert not (game.man_x - g.FLY_W < player.x < game.man_x + g.ZHUKOV_W and
+                game.man_y - g.FLY_H < player.y < game.man_y + g.ZHUKOV_H)
+
+
+@pytest.mark.parametrize("start,vx", [(10, 160), (80, -100), (45, 100)])
+def test_player_shots_cannot_tunnel_through_obstacles(start, vx):
+    game, _ = fighting()
+    game.man_x, game.man_y = 100, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.balls = [g.Ball(start, 27, vx, 0, 0)]
+    game._move_balls(1)
+    assert not game.balls
+    assert game.boss_hp == game.boss_max_hp
+
+
+def test_shot_hits_first_boss_before_obstacle_and_can_miss_obstacle():
+    game, _ = fighting()
+    game.zhukov_obstacles = [{"x": 70, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.man_x, game.man_y = 40, 20
+    game.balls = [g.Ball(10, 27, 150, 0, 0)]
+    game._move_balls(1)
+    assert game.boss_hp == game.boss_max_hp - 1 and not game.balls
+    game.man_x, game.man_y = 120, 20
+    game.balls = [g.Ball(10, 24, 150, 0, 0)]
+    game._move_balls(1)
+    assert game.boss_hp == game.boss_max_hp - 2 and not game.balls
+
+
+def test_shot_prefers_obstacle_on_equal_contact_with_boss():
+    game, _ = fighting()
+    game.man_x, game.man_y = 40, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.balls = [g.Ball(10, 27, 100, 0, 0)]
+    game._move_balls(1)
+    assert game.boss_hp == game.boss_max_hp and not game.balls
+
+
+def test_shot_damage_is_credited_only_when_it_reaches_boss():
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 100, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.balls = [g.Ball(10, 27, 150, 0, 0, player.id)]
+    game._move_balls(1)
+    assert player.damage_dealt == 0 and game.boss_hp == game.boss_max_hp
+
+    game.zhukov_obstacles.clear()
+    game.balls = [g.Ball(10, 27, 150, 0, 0, player.id)]
+    game._move_balls(1)
+    assert player.damage_dealt == 1 and game.boss_hp == game.boss_max_hp - 1
+
+
+def test_fire_projectile_only_burns_and_credits_boss_after_clearing_obstacle():
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 100, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.balls = [g.Ball(10, 27, 150, 0, 0, player.id, "fire", 3)]
+    game._move_balls(1)
+    assert game.boss_hp == game.boss_max_hp and player.damage_dealt == 0
+    assert not game.pickups.burns and not game.balls
+
+    game.zhukov_obstacles.clear()
+    game.balls = [g.Ball(10, 27, 150, 0, 0, player.id, "fire", 3)]
+    game._move_balls(1)
+    assert game.boss_hp == game.boss_max_hp - 3 and player.damage_dealt == 3
+    assert game.pickups.burns["boss"].owner_id == player.id
+
+
+@pytest.mark.parametrize("weapon", ["lightning", "cryo"])
+def test_new_beams_and_swarm_stop_at_obstacles(weapon):
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 100, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 20, "w": 19, "h": 20, "label": "Skillbox", "style": 0}]
+    player.x, player.y = 10, 26
+    player.effects[weapon] = g.Effect(game.elapsed + 10)
+    player.effects["swarm"] = g.Effect(game.elapsed + 10)
+    assert game.set_fire(player.id, True, 180, 27)
+    rays = game._player_laser_rays(player)
+    assert len(rays) == 3
+    assert all(end[0] == pytest.approx(40) and target is None for _, end, target in rays)
+    game.tick(.2)
+    assert game.boss_hp == game.boss_max_hp and player.damage_dealt == 0
+    assert not game.pickups.frozen
+
+
+def test_eye_lasers_stop_at_obstacle_and_do_not_damage_boss_behind_it():
+    game, (player,) = fighting(eye_laser_dps=20)
+    game.man_x, game.man_y = 100, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    player.x, player.y = 10, 26
+    player.effects["eye_laser"] = g.Effect(game.elapsed + 10)
+    assert game.set_fire(player.id, True, 180, 26.5)
+    rays = game._player_laser_rays(player)
+    assert all(end == pytest.approx((40, 26.5)) and target is None for _, end, target in rays)
+    assert all(end[0] == pytest.approx(40) for _, end in game.snapshot()["players"][0]["laser_rays"])
+    game.tick(.2)
+    assert game.boss_hp == game.boss_max_hp
+    game.zhukov_obstacles.clear()
+    assert game.set_fire(player.id, True, 180, 26.5)
+    game.tick(.2)
+    assert game.boss_hp == game.boss_max_hp - 4
