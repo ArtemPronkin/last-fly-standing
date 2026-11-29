@@ -450,6 +450,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
             <fieldset id="settingsPanel-zhukov" role="tabpanel" aria-labelledby="settingsTab-zhukov" data-settings-category="zhukov" hidden>
               <legend>Кирилл Жуков</legend>
               <div class="settings-grid">
+                <label for="settingZhukovObstacles">Препятствий на карте<input id="settingZhukovObstacles" type="number" min="0" max="16" step="1" required></label>
                 <label for="settingZhukovHp">Жуков HP на игрока<input id="settingZhukovHp" type="number" min="1" max="10000" step="1" required></label>
                 <label for="settingZhukovSpeed">Скорость Жукова (ед./с)<input id="settingZhukovSpeed" type="number" min="0" max="200" step="any" required></label>
                 <label for="settingZhukovBookRadius">Радиус методички (ед.)<input id="settingZhukovBookRadius" type="number" min="1" max="80" step="any" required></label>
@@ -747,7 +748,7 @@ const SETTING_FIELDS = {
   heart_spawn_interval: "settingHeartInterval", upgrade_spawn_min: "settingUpgradeMin", upgrade_spawn_max: "settingUpgradeMax",
   eye_laser_dps: "settingEyeLaserDps",
   eye_laser_duration: "settingEyeLaserDuration", nuke_damage_percent: "settingNukeDamage",
-  zhukov_hp: "settingZhukovHp", zhukov_speed: "settingZhukovSpeed", zhukov_book_radius: "settingZhukovBookRadius",
+  zhukov_obstacle_count: "settingZhukovObstacles", zhukov_hp: "settingZhukovHp", zhukov_speed: "settingZhukovSpeed", zhukov_book_radius: "settingZhukovBookRadius",
   zhukov_book_damage: "settingZhukovBookDamage", zhukov_stun_duration: "settingZhukovStun",
   zhukov_book_cooldown: "settingZhukovBookCooldown", zhukov_stage_duration: "settingZhukovStage",
   zhukov_heal_percent: "settingZhukovHeal", zhukov_question_interval: "settingZhukovQuestionInterval",
@@ -1456,7 +1457,7 @@ function updateUi() {
   $("settingsSummary").textContent = `Players ${config.player_hp} HP · Shot ${config.attack_cooldown}s · Стамина ${config.stamina_max}, +${config.stamina_regen}/с · Дэш: ${config.dash_cost}, ${config.dash_duration}с, ${config.dash_distance} ед. · Bosses: Тимур ${config.boss_hp}, Bruno ${config.bruno_hp} HP на игрока (× число игроков при старте/рестарте) · Лазеры: ${config.bruno_laser_duration}с, КД ${config.bruno_laser_cooldown}с · Слежение: лазеры ${config.bruno_laser_speed}, язык ${config.tongue_chase_speed} · Damage: arrow ${config.arrow_damage}, tongue ${config.tongue_damage}, mouth ${config.mouth_damage}, laser ${config.laser_damage}, турникеты ${config.turnstile_damage} · Arrows: speed ×${config.arrow_speed_multiplier}, spawn ×${config.arrow_spawn_multiplier} · ${config.arrow_ramp_seconds}s ramp · Турникеты: скорость ×${config.turnstile_speed_multiplier}, частота ×${config.turnstile_interval_multiplier}`;
   $("settingsSummary").textContent += ` · Скорость игрока: ${config.player_speed} · Кулдаун языка: ${config.tongue_cooldown}с, при турникетах ${config.turnstile_tongue_cooldown}с`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent = `IT MENTOR · ${config.mentor_hp} HP на игрока · Лучи: толщина ${config.mentor_beam_thickness} ед., проекция ${config.mentor_beam_warning}с, атака ${config.mentor_beam_duration}с, пауза ${config.mentor_beam_cooldown}с, урон ${config.mentor_beam_damage} · Торпеды: каждые ${config.mentor_torpedo_interval}с, скорость ${config.mentor_torpedo_speed}, урон ${config.mentor_torpedo_damage} · Players ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с · Скорость игрока ${config.player_speed} · Дэш ${config.dash_cost} / ${config.stamina_max}`;
-  if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
+  if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · Препятствий ${config.zhukov_obstacle_count} · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent += ` · 💸 Радиус ${config.mentor_money_radius} ед., ${config.mentor_money_rate} 💸/с на игрока, −½ сердца за 💸 (0 💸/с — выключено)`;
@@ -1690,6 +1691,14 @@ function zhukovLines(boss, blush) {
   return art;
 }
 function drawZhukov(boss, zhukov, scene, color) {
+  for (const obstacle of zhukov.obstacles || []) {
+    const inner = obstacle.w - 2;
+    const label = obstacle.label.padStart(Math.floor((inner + obstacle.label.length) / 2)).padEnd(inner);
+    const rows = obstacle.style
+      ? ["+" + "=".repeat(inner) + "+", "|" + ".".repeat(inner) + "|", "|" + label + "|", "|" + "[ ]".padEnd(inner) + "|", "+" + "=".repeat(inner) + "+"]
+      : ["+" + "-".repeat(inner) + "+", "|" + " ".repeat(inner) + "|", "|" + label + "|", "|" + " ".repeat(inner) + "|", "+" + "-".repeat(inner) + "+"];
+    rows.forEach((line, row) => put(line, obstacle.x, obstacle.y + row, "#b89b72"));
+  }
   zhukov.questions.forEach(question => {
     const tint = `hsl(${question.hue} 85% ${question.reflected ? 75 : 60}%)`;
     question.cells.forEach(([x, y, glyph]) => put(glyph, x, y, tint));
@@ -1734,12 +1743,45 @@ const BOSS_RENDERERS = {
 };
 
 function drawPickup(item) {
+  if (item.kind === "umbrella") {
+    drawUmbrella(item);
+    return;
+  }
   ctx.save();
   if (item.kind === "heart" && item.remaining < 1) ctx.globalAlpha = .35 + item.remaining * .65;
   ctx.font = `${Math.min(cw * 4, ch * 2)}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
   ctx.shadowColor = item.kind === "heart" ? "#ef4444" : "#fbbf24";
   ctx.shadowBlur = 7;
   ctx.fillText(item.icon, item.x * cw, item.y * ch);
+  ctx.restore();
+}
+function drawUmbrella(item) {
+  ctx.save();
+  ctx.translate(item.x * cw, item.y * ch);
+  ctx.rotate(-Math.PI / 5);
+  const radius = Math.min(cw * 2, ch);
+  ctx.strokeStyle = "#25221f";
+  ctx.lineWidth = Math.max(1, radius * .12);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, radius * 1.55);
+  ctx.stroke();
+  const hexagon = scale => {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.PI / 6 + i * Math.PI / 3;
+      const x = Math.cos(angle) * radius * scale, y = Math.sin(angle) * radius * scale;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+  ["#f7f5eb", "#f3ce53", "#f7f5eb", "#f3ce53", "#f7f5eb"].forEach((color, index) => {
+    ctx.fillStyle = color;
+    hexagon(1 - index * .19);
+  });
+  ctx.fillStyle = "#25221f";
+  ctx.fillRect(-radius * .06, -radius * .13, radius * .12, radius * .26);
   ctx.restore();
 }
 function drawEffectLabel(label, x, y) {
@@ -1869,7 +1911,9 @@ function frame(now) {
   for (const player of state.players.filter(p => p.alive)) drawHealingCloud(player);
   if (state.lightning_arcs?.length) drawLightning(state.lightning_arcs.map(arc => [arc.start, arc.end]));
 
-  if (me?.alive && !me.stunned && state.phase === "playing") {
+  // The server resolves the solid interview boss; render its authoritative position.
+  const solidZhukov = state.boss.type === "zhukov" && (state.zhukov?.state === "interview" || state.zhukov?.obstacles?.length);
+  if (me?.alive && !me.stunned && state.phase === "playing" && !solidZhukov) {
     if (!predicted) predicted = { x: me.x, y: me.y };
     predicted = predictMovement(predicted, me, sentDx, sentDy, dt, Math.max(0, (now - stateReceivedAt) / 1000 - dt), me.player_speed ?? state.settings.player_speed);
     const pull = Math.min(1, dt * 10);

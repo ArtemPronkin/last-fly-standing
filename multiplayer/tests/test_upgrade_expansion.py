@@ -95,6 +95,17 @@ def test_new_weapon_replaces_previous_one_but_keeps_support():
     assert game._weapon_kind(player) == "normal"
 
 
+def test_umbrella_keeps_its_duration_when_switching_weapons():
+    game, player, _ = fighting()
+    grant(game, player, "umbrella")
+    expires_at = player.effects["umbrella"].expires_at
+    assert expires_at == pytest.approx(game.elapsed + 15)
+    grant(game, player, "fire")
+    grant(game, player, "cryo")
+    assert player.effects["umbrella"].expires_at == expires_at
+    assert "cryo" in player.effects and "fire" not in player.effects
+
+
 def test_cloud_heals_allies_in_half_hearts_caps_health_and_does_not_stack():
     game, player, ally = fighting()
     ally.x, ally.y = player.x + 5, player.y

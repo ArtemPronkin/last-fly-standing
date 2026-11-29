@@ -96,6 +96,58 @@ def test_cursor_on_own_fly_does_not_prevent_skill_cast(class_id):
     assert p.skills.facing == (1, 0)
 
 
+@pytest.mark.parametrize("class_id,damage", [("ace", 1), ("queen", 8)])
+def test_class_projectiles_respect_obstacles_and_only_boss_hits_extend_overload(class_id, damage):
+    game, p = fighting(class_id, "zhukov")
+    game.man_x, game.man_y = 100, 20
+    p.x, p.y = 10, 26
+    game.zhukov_obstacles = [{"x": 40, "y": 20, "w": 19, "h": 20, "label": "Skillbox", "style": 0}]
+    p.skills.brood = 7
+    game.use_skill(p.id, "e" if class_id == "ace" else "q", 180, 28)
+    before = game.boss_hp
+    game.attack(p.id, 180, 28)
+    game._move_balls(2)
+    assert not game.balls and game.boss_hp == before and p.damage_dealt == 0
+    if class_id == "ace":
+        assert p.skills.e_until == 4
+    game.zhukov_obstacles.clear()
+    p.next_attack_at = 0
+    game.attack(p.id, 180, 28)
+    game._move_balls(2)
+    assert before - game.boss_hp == p.damage_dealt == damage
+    if class_id == "ace":
+        assert p.skills.e_until == pytest.approx(4.2)
+
+
+def test_forsazh_and_dash_cannot_cross_zhukov_obstacles():
+    game, p = fighting("ace", "zhukov")
+    p.x, p.y = 10, 26
+    game.zhukov_obstacles = [{"x": 40, "y": 20, "w": 19, "h": 20, "label": "Skillbox", "style": 0}]
+    game.use_skill(p.id, "q")
+    game.set_input(p.id, 1, 0)
+    game._move_flies(1)
+    assert p.x == 40 - g.FLY_W
+    assert game.dash(p.id)
+    game._move_flies(.5)
+    assert p.x == 40 - g.FLY_W
+
+
+def test_umbrella_blocks_bruno_before_consuming_class_protection():
+    game, p = fighting("armored")
+    game.bruno_active = game.bruno_laser_firing = True
+    game.bruno_x, game.bruno_y = p.x - 10.5, 0
+    aim = (p.center[0], 59)
+    game.use_skill(p.id, "e")
+    p.effects["umbrella"] = Effect(game.elapsed + 1)
+    game._damage_bruno_lasers((aim, aim), {})
+    assert p.skills.chitin and p.skills.guard_until == 8
+    assert p.hp == p.max_hp and p.id not in game.bruno_laser_hit_players
+    p.effects.clear()
+    game._damage_bruno_lasers((aim, aim), {})
+    assert p.skills.chitin and p.skills.guard_until == 0
+    assert p.hp == p.max_hp and p.id in game.bruno_laser_hit_players
+
+
 def test_overload_hit_extension_cap_and_no_extension_against_writing_timur():
     game, p = fighting()
     assert game.use_skill(p.id, "e")

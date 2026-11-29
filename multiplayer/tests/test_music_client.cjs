@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const html = fs.readFileSync(path.join(__dirname, "../static/index.html"), "utf8");
-const source = html.match(/function createBattleMusic\([\s\S]*?\n}\n\/\/ End room music controller\./)[0];
+const source = html.match(/function createBattleMusic\([\s\S]*?\r?\n}\r?\n\/\/ End room music controller\./)[0];
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function setup(saved = null, tracks = [{url: "/audio/track.mp3", duration: 120}]) {

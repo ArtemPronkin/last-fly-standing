@@ -15,7 +15,7 @@ from app import ROOMS, app  # noqa: E402
 
 
 ZHUKOV_DEFAULTS = {
-    "zhukov_hp": 300, "zhukov_speed": 18, "zhukov_book_radius": 24,
+    "zhukov_obstacle_count": 3, "zhukov_hp": 300, "zhukov_speed": 18, "zhukov_book_radius": 24,
     "zhukov_book_damage": 1, "zhukov_stun_duration": .5, "zhukov_book_cooldown": 1.5,
     "zhukov_stage_duration": 30, "zhukov_heal_percent": 20,
     "zhukov_question_interval": .8, "zhukov_question_speed": 14,
