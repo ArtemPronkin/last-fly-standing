@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
 from game import TICK, Game
+from krios import KRIOS_PRESETS
 from music import AUDIO_TYPES, catalog, track_path
 
 INDEX = Path(__file__).parent / "static" / "index.html"
@@ -113,6 +114,13 @@ async def index(code: str | None = None) -> FileResponse:
 @app.get("/healthz")
 async def health() -> dict:
     return {"ok": True, "rooms": len(ROOMS)}
+
+
+@app.get("/api/krios-presets")
+def krios_presets() -> dict:
+    return {"presets": [{"id": preset["id"], "name": preset["name"],
+                         "settings": dict(preset["settings"])}
+                        for preset in KRIOS_PRESETS]}
 
 
 @app.get("/api/music")

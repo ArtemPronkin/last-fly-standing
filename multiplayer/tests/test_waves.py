@@ -14,7 +14,7 @@ def fighting(seed=8, players=2):
     group = [game.add_player(f"P{i}") for i in range(players)]
     assert game.settings.boss_type == "waves"
     assert game.update_settings(group[0].id, {"boss_hp": 1, "mentor_hp": 1, "zhukov_hp": 1,
-                                            "mouth_damage": 0}) is None
+                                            "krios_hp": 1, "mouth_damage": 0}) is None
     assert game.start(group[0].id)
     game.tick(g.COUNTDOWN_SECONDS)
     game.man_speed = 0
@@ -23,6 +23,11 @@ def fighting(seed=8, players=2):
 
 def defeat_boss(game):
     width, height = game.boss_size
+    if game.boss_type == "krios":
+        game._damage_boss("boss", game.boss_hp)
+        game._resolve_round()
+        game.tick(0)
+        return
     def shoot():
         game.balls = [g.Ball(game.man_x + width / 2, game.man_y + height / 2, 1, 0, 0)
                       for _ in range(game.boss_hp + 10)]
@@ -41,7 +46,7 @@ def defeat_boss(game):
 def test_many_cycles_each_contain_every_boss_once_and_can_change_order():
     game, _ = fighting()
     order = []
-    for number in range(1, 31):
+    for number in range(1, 10 * len(g.ENCOUNTERS) + 1):
         order.append(game.boss_type)
         assert game.wave == number and game.waves_cleared == number - 1
         defeat_boss(game)
@@ -158,7 +163,7 @@ def test_timur_phases_and_both_final_bosses_are_one_wave():
 
 
 def test_zhukov_death_finishes_once_after_full_animation_even_with_disconnect():
-    game, (host, guest) = fighting(seed=5)
+    game, (host, guest) = fighting(seed=4)
     assert game.boss_type == "zhukov"
     game.boss_hp = 0
     game._resolve_round()
@@ -174,7 +179,7 @@ def test_zhukov_death_finishes_once_after_full_animation_even_with_disconnect():
 
 
 def test_no_connected_players_cannot_start_a_new_wave_after_death_scene():
-    game, (host,) = fighting(seed=5, players=1)
+    game, (host,) = fighting(seed=4, players=1)
     assert game.boss_type == "zhukov"
     game.boss_hp = 0
     game._resolve_round()
@@ -193,7 +198,7 @@ def test_new_catalog_entry_automatically_joins_rotation_settings_and_snapshot(mo
     monkeypatch.setitem(g.ENCOUNTERS, "test_boss", Encounter("Test boss", (10, 8), "mentor_hp", "_tick_test_boss"))
     game, (host,) = fighting(players=1)
     seen = set()
-    for _ in range(4):
+    for _ in range(len(g.ENCOUNTERS)):
         seen.add(game.boss_type)
         defeat_boss(game)
         game.tick(g.COUNTDOWN_SECONDS)
@@ -226,7 +231,8 @@ def test_rotation_supports_single_registered_boss():
 @pytest.mark.parametrize("wave,expected", [(1, 300), (2, 360), (3, 432), (4, 519)])
 def test_growth_scales_total_health_for_every_boss_at_each_wave(boss_type, wave, expected):
     game, _ = fighting(players=3)
-    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 100, "zhukov_hp": 100})
+    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 100,
+                                           "zhukov_hp": 100, "krios_hp": 100})
     game.wave = wave - 1
     game.rotation.remaining = [boss_type]
     game._begin_wave()
@@ -252,7 +258,8 @@ def test_configured_growth_and_final_rounding(growth, wave, base, players, expec
 
 def test_new_boss_uses_own_base_hp_and_current_wave_instead_of_previous_boss_hp():
     game, _ = fighting(players=2)
-    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 25, "zhukov_hp": 60})
+    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 25,
+                                           "zhukov_hp": 60, "krios_hp": 100})
     game.rotation.remaining = ["mentor"]
     game._begin_wave()
     assert game.wave == 2 and game.boss_type == "mentor" and game.boss_max_hp == 60
@@ -263,7 +270,8 @@ def test_new_boss_uses_own_base_hp_and_current_wave_instead_of_previous_boss_hp(
 
 def test_growth_remains_fixed_within_wave_and_resets_on_new_match():
     game, group = fighting(players=2)
-    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 100, "zhukov_hp": 100})
+    game.settings = game.settings.updated({"boss_hp": 100, "mentor_hp": 100,
+                                           "zhukov_hp": 100, "krios_hp": 100})
     game.wave = 3
     game._begin_wave()
     assert game.wave == 4 and game.boss_max_hp == 346
@@ -349,3 +357,4 @@ def test_websocket_clients_share_waves_and_restart_while_other_room_is_isolated(
                 assert state["waves_cleared"] == 0 and state["host"] == host_id
         ROOMS[code].task.cancel()
         ROOMS[other].task.cancel()
+

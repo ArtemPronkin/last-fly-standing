@@ -47,7 +47,9 @@ def test_questions_are_full_catalog_and_are_packaged_with_docker():
     assert QUESTIONS == tuple(line for line in data.read_text(encoding="utf-8-sig").splitlines() if line)
     assert len(QUESTIONS) == 64 and "Контракт и свойства equals/hashCode?" in QUESTIONS
     dockerfile = Path(g.__file__).with_name("Dockerfile").read_text()
-    assert "zhukov.py java-core-questions.txt java-core-questions-en.txt" in dockerfile
+    assert "zhukov.py" in dockerfile and "krios.py" in dockerfile
+    assert "java-core-questions.txt" in dockerfile
+    assert "java-core-questions-en.txt" in dockerfile
     assert len(ENGLISH_QUESTIONS) == len(QUESTIONS) and all(q.isascii() for q in ENGLISH_QUESTIONS)
     assert len(ZHUKOV_ART) == 20 and " |    КИРИЛЛ     || |" in ZHUKOV_ART
 
