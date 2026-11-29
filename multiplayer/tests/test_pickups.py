@@ -118,7 +118,7 @@ def test_shield_not_in_mentor_drop_pool_and_registry_can_be_extended(monkeypatch
         game.pickups.tick(game, .001, {})
         kinds.update(item.kind for item in game.pickups.items)
         game.pickups.items.clear()
-    assert kinds == {"eye_laser", "nuke", "test_upgrade"}
+    assert kinds == {key for key, upgrade in UPGRADES.items() if upgrade.available(game)}
 
 
 def aim_at_boss(game, player):

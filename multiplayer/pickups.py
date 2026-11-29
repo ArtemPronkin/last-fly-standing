@@ -9,12 +9,41 @@ SHIELD_RADIUS = 11.0  # Screen units; one row is two columns high.
 PICKUP_LIFETIME = 30.0
 MAX_PICKUPS = 64
 FIRE_LEASE = .25
+BEAM_WEAPONS = ("eye_laser", "lightning", "cryo")
+WEAPON_UPGRADES = (*BEAM_WEAPONS, "fire")
+
+# Shared numeric limits; RoomSettings owns defaults, the client exposes every field.
+UPGRADE_LIMITS = {
+    "shield_radius": (1, 80),
+    "heart_lifetime": (.1, 300),
+    "swarm_duration": (.1, 120), "swarm_damage_multiplier": (0, 10),
+    "fire_duration": (.1, 120), "fire_damage": (0, 10000),
+    "burn_dps": (0, 10000), "burn_duration": (.1, 60),
+    "lightning_duration": (.1, 120), "lightning_dps": (0, 10000),
+    "lightning_chain_damage": (0, 10000), "lightning_chain_interval": (.1, 10),
+    "lightning_chain_radius": (1, 100),
+    "healing_cloud_duration": (.1, 120), "healing_cloud_radius": (1, 80),
+    "healing_cloud_regen": (0, 100),
+    "time_slow_duration": (.1, 120), "time_slow_percent": (0, 99),
+    "revive_hp": (1, 10000), "revive_drop_weight": (0, 10),
+    "coffee_duration": (.1, 120), "coffee_regen_bonus": (0, 1000),
+    "cryo_duration": (.1, 120), "cryo_dps": (0, 10000),
+    "cryo_slow_percent": (0, 99), "cryo_slow_duration": (.1, 60),
+}
 
 
 @dataclass
 class Effect:
     expires_at: float
     credit: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class Burn:
+    started_at: float
+    expires_at: float
+    owner_id: int
+    credit: float = 0.0
 
 
 @dataclass
@@ -32,6 +61,8 @@ class Upgrade:
     icon: str
     duration_setting: str = ""
     encounters: tuple[str, ...] = ()
+    weapon: bool = False
+    weight_setting: str = ""
 
     def available(self, game):
         return not self.encounters or game.boss_type in self.encounters
@@ -56,9 +87,11 @@ class Shield(Upgrade):
     pass
 
 
-class EyeLasers(Upgrade):
+class BeamWeapon(Upgrade):
+    dps_setting = "eye_laser_dps"
+
     def tick(self, game, player, effect, dt):
-        if player.fire_until <= game.elapsed - dt + 1e-9 or player.stunned_until > game.elapsed - dt + 1e-9:
+        if not game._beam_firing(player, game.elapsed - dt):
             return
         # Integrate the swept beam as the fly and bosses move between frames.
         previous = getattr(game, "_previous_flies", {}).get(player.id, (player.x, player.y))
@@ -76,12 +109,12 @@ class EyeLasers(Upgrade):
             positions = {key: (old_bosses[key][0] + (x - old_bosses[key][0]) * t,
                                old_bosses[key][1] + (y - old_bosses[key][1]) * t)
                          for key, (x, y) in bosses.items()}
-            targets = dict.fromkeys(target for _, _, target in game._player_laser_rays(player, position, positions) if target)
-            # Both eye rays together deal the configured DPS, never twice that amount.
-            for target in targets:
-                exposure[target] = exposure.get(target, 0.0) + dt / samples / len(targets)
+            for rays, multiplier in game._weapon_ray_groups(player, position, positions, game.elapsed - dt):
+                targets = dict.fromkeys(target for _, _, target in rays if target)
+                for target in targets:
+                    exposure[target] = exposure.get(target, 0.0) + dt / samples / len(targets) * multiplier
         for target, duration in exposure.items():
-            credit = effect.credit.get(target, 0.0) + game.settings.eye_laser_dps * duration
+            credit = effect.credit.get(target, 0.0) + getattr(game.settings, self.dps_setting) * duration
             damage = math.floor(credit + 1e-9)
             effect.credit[target] = max(0.0, credit - damage)
             if damage:
@@ -89,6 +122,72 @@ class EyeLasers(Upgrade):
                 game._resolve_round()
                 if game.phase != "playing":
                     return
+            if target in game._vulnerable_bosses():
+                self.on_contact(game, player, effect, target, dt)
+                if game.phase != "playing":
+                    return
+
+    def on_contact(self, game, player, effect, target, dt):
+        pass
+
+
+class EyeLasers(BeamWeapon):
+    pass
+
+
+class Lightning(BeamWeapon):
+    dps_setting = "lightning_dps"
+
+    def on_contact(self, game, player, effect, target, dt):
+        if game.elapsed + 1e-9 < effect.credit.get("next_arc", 0):
+            return
+        effect.credit["next_arc"] = game.elapsed + game.settings.lightning_chain_interval
+        game._chain_lightning(player, target)
+
+
+class Cryolator(BeamWeapon):
+    dps_setting = "cryo_dps"
+
+    def on_contact(self, game, player, effect, target, dt):
+        game.pickups.frozen[target] = game.elapsed + game.settings.cryo_slow_duration
+
+
+class Coffee(Upgrade):
+    def collect(self, game, player):
+        player.stamina = player.max_stamina
+        return True
+
+
+class TimeSlow(Upgrade):
+    def collect(self, game, player):
+        game.pickups.slow_until = game.elapsed + game.settings.time_slow_duration
+        return True
+
+
+class Revive(Upgrade):
+    @staticmethod
+    def candidates(game):
+        return [p for p in game.players.values() if p.connected and p.participated and not p.alive]
+
+    def available(self, game):
+        return bool(self.candidates(game))
+
+    def collect(self, game, player):
+        candidates = self.candidates(game)
+        if not candidates:
+            return False
+        ally = game.rng.choice(candidates)
+        ally.x, ally.y = player.x, player.y
+        ally.hp = min(ally.max_hp, game.settings.revive_hp)
+        ally.alive = True
+        ally.in_mouth = False
+        ally.dx = ally.dy = 0
+        ally.stunned_until = ally.dash_remaining = ally.dash_vx = ally.dash_vy = 0.0
+        ally.effects.clear()
+        ally.fire_until = 0.0
+        ally.next_attack_at = game.elapsed
+        ally.stamina = ally.max_stamina
+        return True
 
 
 class Nuke(Upgrade):
@@ -109,8 +208,16 @@ HEART = Heart("Сердечко", "❤️")
 # Add an Upgrade subclass here; spawning, refresh, HUD and snapshots use this registry.
 UPGRADES = {
     "shield": Shield("Щит", "🛡️", "shield_duration", ("timur", "zhukov")),
-    "eye_laser": EyeLasers("Лазеры из глаз", "👁️", "eye_laser_duration"),
+    "eye_laser": EyeLasers("Лазеры из глаз", "👁️", "eye_laser_duration", weapon=True),
     "nuke": Nuke("Ядерка", "💣"),
+    "swarm": Upgrade("Рой", "🦟", "swarm_duration"),
+    "fire": Upgrade("Поджигатель", "🔥", "fire_duration", weapon=True),
+    "lightning": Lightning("Цепная молния", "⚡", "lightning_duration", weapon=True),
+    "healing_cloud": Upgrade("Лечебное облако", "💚", "healing_cloud_duration"),
+    "time_slow": TimeSlow("Замедление времени", "⏳", "time_slow_duration"),
+    "revive": Revive("Реанимация", "🩺", weight_setting="revive_drop_weight"),
+    "coffee": Coffee("Кофе", "☕", "coffee_duration"),
+    "cryo": Cryolator("Криолятор", "❄️", "cryo_duration", weapon=True),
 }
 
 
@@ -118,6 +225,11 @@ class PickupSystem:
     def __init__(self, game):
         self.items: list[Pickup] = []
         self.explosions: list[dict] = []
+        self.arcs: list[dict] = []
+        self.burns: dict[str, Burn] = {}
+        self.frozen: dict[str, float] = {}
+        self.slow_until = 0.0
+        self.heal_credit: dict[int, float] = {}
         self.next_id = 1
         self.heart_timer = game.settings.heart_spawn_interval
         self.upgrade_timer = game.rng.uniform(game.settings.upgrade_spawn_min, game.settings.upgrade_spawn_max)
@@ -130,13 +242,17 @@ class PickupSystem:
             x, y = game.rng.uniform(3, 196), game.rng.uniform(2, 57)
             if game._pickup_position_free(x, y) and all(
                     math.hypot(item.x - x, (item.y - y) * 2) > 6 for item in self.items):
-                self.items.append(Pickup(self.next_id, kind, x, y, game.elapsed + PICKUP_LIFETIME))
+                lifetime = game.settings.heart_lifetime if kind == "heart" else PICKUP_LIFETIME
+                self.items.append(Pickup(self.next_id, kind, x, y, game.elapsed + lifetime))
                 self.next_id += 1
                 return
 
     def tick(self, game, dt, previous):
-        self.items = [item for item in self.items if item.expires_at > game.elapsed]
+        self.frozen = {target: until for target, until in self.frozen.items() if until > game.elapsed + 1e-9}
+        self.items = [item for item in self.items if item.expires_at > game.elapsed + 1e-9 and
+                      (item.kind != "revive" or UPGRADES["revive"].available(game))]
         self.explosions = [effect for effect in self.explosions if effect["until"] > game.elapsed]
+        self.arcs = [arc for arc in self.arcs if arc["until"] > game.elapsed]
         self.heart_timer -= dt
         self.upgrade_timer -= dt
         if self.heart_timer <= 1e-9:
@@ -144,8 +260,10 @@ class PickupSystem:
             self.heart_timer += game.settings.heart_spawn_interval
         if self.upgrade_timer <= 1e-9:
             eligible = [key for key, upgrade in UPGRADES.items() if upgrade.available(game)]
+            weights = [getattr(game.settings, UPGRADES[key].weight_setting) if UPGRADES[key].weight_setting else 1
+                       for key in eligible]
             if eligible:
-                self.spawn(game, game.rng.choice(eligible))
+                self.spawn(game, game.rng.choices(eligible, weights=weights)[0])
             self.upgrade_timer += game.rng.uniform(game.settings.upgrade_spawn_min, game.settings.upgrade_spawn_max)
         for player in game.alive():
             for kind, effect in list(player.effects.items()):
@@ -155,8 +273,15 @@ class PickupSystem:
                 UPGRADES[kind].tick(game, player, effect, dt)
                 if game.phase != "playing":
                     return
+        self._heal_clouds(game, dt, previous)
+        self._tick_burns(game, dt)
+        if game.phase != "playing":
+            return
         # Claim once, in player ID order. Swept sprite bounds catch a dash over a drop.
         for item in list(self.items):
+            if item.kind == "revive" and not UPGRADES["revive"].available(game):
+                self.items.remove(item)
+                continue
             upgrade = HEART if item.kind == "heart" else UPGRADES[item.kind]
             for player in game.alive():
                 if not game._fly_sweeps_pickup(player, previous.get(player.id, (player.x, player.y)), item):
@@ -168,13 +293,69 @@ class PickupSystem:
                 if game.phase != "playing":
                     return
                 if upgrade.duration_setting:
+                    if upgrade.weapon:
+                        for kind in WEAPON_UPGRADES:
+                            player.effects.pop(kind, None)
+                        player.fire_until = 0.0
                     player.effects[item.kind] = Effect(game.elapsed + getattr(game.settings, upgrade.duration_setting))
                 game._post(f"{player.name}: {upgrade.icon} {upgrade.name}")
                 if game.phase != "playing":
                     return
                 break
 
-    def snapshot(self):
+    def ignite(self, game, target, owner_id):
+        if target not in game._vulnerable_bosses():
+            return
+        previous = self.burns.get(target)
+        self.burns[target] = Burn(previous.started_at if previous else game.elapsed, game.elapsed + game.settings.burn_duration,
+                                  owner_id, previous.credit if previous else 0.0)
+
+    def _tick_burns(self, game, dt):
+        for target, burn in list(self.burns.items()):
+            if target not in game._vulnerable_bosses():
+                self.burns.pop(target, None)
+                continue
+            active_dt = max(0.0, min(game.elapsed, burn.expires_at) - max(game.elapsed - dt, burn.started_at))
+            burn.credit += game.settings.burn_dps * active_dt
+            damage = math.floor(burn.credit + 1e-9)
+            burn.credit = max(0, burn.credit - damage)
+            if damage:
+                game._damage_boss(target, damage, burn.owner_id)
+                game._resolve_round()
+                if game.phase != "playing":
+                    return
+            if burn.expires_at <= game.elapsed + 1e-9:
+                self.burns.pop(target, None)
+
+    def _heal_clouds(self, game, dt, previous):
+        clouds = [p for p in game.alive() if p.effects.get("healing_cloud") and
+                  p.effects["healing_cloud"].expires_at > game.elapsed - dt + 1e-9]
+        for player in game.alive():
+            if player.hp >= player.max_hp or not clouds:
+                self.heal_credit.pop(player.id, None)
+                continue
+            start = previous.get(player.id, (player.x, player.y))
+            # Sample the moving circles and players, so dashes do not skip cloud exposure.
+            travel = max([math.hypot(player.x - start[0], (player.y - start[1]) * 2)] +
+                         [math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
+                                     (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2) for p in clouds])
+            samples = max(1, math.ceil(travel * 2))
+            exposure = 0.0
+            for i in range(samples):
+                t = (i + .5) / samples
+                x, y = start[0] + (player.x - start[0]) * t, start[1] + (player.y - start[1]) * t
+                if any(math.hypot(x - (previous.get(p.id, (p.x, p.y))[0] * (1 - t) + p.x * t),
+                                  (y - (previous.get(p.id, (p.x, p.y))[1] * (1 - t) + p.y * t)) * 2)
+                       <= game.settings.healing_cloud_radius for p in clouds):
+                    exposure += dt / samples
+            credit = self.heal_credit.get(player.id, 0.0) + exposure * game.settings.healing_cloud_regen
+            pulses = math.floor((credit + 1e-9) * 2)
+            if pulses:
+                player.hp = min(player.max_hp, player.hp + pulses * .5)
+            self.heal_credit[player.id] = max(0.0, credit - pulses * .5)
+
+    def snapshot(self, now=0.0):
         return [{"id": item.id, "kind": item.kind, "x": item.x, "y": item.y,
-                 "icon": (HEART if item.kind == "heart" else UPGRADES[item.kind]).icon}
+                 "icon": (HEART if item.kind == "heart" else UPGRADES[item.kind]).icon,
+                 "remaining": max(0, item.expires_at - now)}
                 for item in self.items]

@@ -9,7 +9,8 @@ from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal, ROUND_CEILING, localcontext
 from functools import lru_cache
 from itertools import count
-from pickups import PickupSystem, Effect, UPGRADES, SHIELD_RADIUS, PICKUP_RADIUS, FIRE_LEASE
+from pickups import (PickupSystem, Effect, UPGRADES, SHIELD_RADIUS, PICKUP_RADIUS, FIRE_LEASE,
+                     UPGRADE_LIMITS, BEAM_WEAPONS, WEAPON_UPGRADES)
 from encounters import Encounter, TimurEncounter, MentorEncounter, ZhukovEncounter, WaveRotation
 from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
                     TERMINATOR_ART, QUESTIONS, TheoryQuestion, FlyingKeyboard,
@@ -169,9 +170,35 @@ ENCOUNTERS = {
 class RoomSettings:
     boss_type: str = "waves"
     heart_spawn_interval: float = 3.0
+    heart_lifetime: float = 3.0
+    swarm_duration: float = 10.0
+    swarm_damage_multiplier: float = 1.0
+    fire_duration: float = 10.0
+    fire_damage: int = 1
+    burn_dps: float = 3.0
+    burn_duration: float = 3.0
+    lightning_duration: float = 10.0
+    lightning_dps: float = 10.0
+    lightning_chain_damage: int = 2
+    lightning_chain_interval: float = .5
+    lightning_chain_radius: float = 35.0
+    healing_cloud_duration: float = 10.0
+    healing_cloud_radius: float = 16.0
+    healing_cloud_regen: float = .5
+    time_slow_duration: float = 6.0
+    time_slow_percent: float = 50.0
+    revive_hp: int = 1
+    revive_drop_weight: float = .15
+    coffee_duration: float = 10.0
+    coffee_regen_bonus: float = 100.0
+    cryo_duration: float = 10.0
+    cryo_dps: float = 3.0
+    cryo_slow_percent: float = 90.0
+    cryo_slow_duration: float = 2.0
     upgrade_spawn_min: float = 15.0
     upgrade_spawn_max: float = 25.0
     shield_duration: float = 15.0
+    shield_radius: float = SHIELD_RADIUS
     eye_laser_dps: float = 10.0
     eye_laser_duration: float = 10.0
     nuke_damage_percent: float = 20.0
@@ -229,6 +256,7 @@ class RoomSettings:
 
     def updated(self, values: object) -> RoomSettings:
         limits = {
+            **UPGRADE_LIMITS,
             "heart_spawn_interval": (.1, 300),
             "upgrade_spawn_min": (.1, 300), "upgrade_spawn_max": (.1, 300),
             "shield_duration": (.1, 120), "eye_laser_duration": (.1, 120),
@@ -290,7 +318,8 @@ class RoomSettings:
             low, high = limits[key]
             if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
                 raise ValueError("Setting outside allowed range")
-            if key in ("zhukov_hp", "zhukov_book_damage", "zhukov_question_damage", "zhukov_keyboard_damage",
+            if key in ("fire_damage", "lightning_chain_damage", "revive_hp",
+                       "zhukov_hp", "zhukov_book_damage", "zhukov_question_damage", "zhukov_keyboard_damage",
                        "mentor_hp", "mentor_beam_damage", "mentor_torpedo_damage",
                        "player_hp", "boss_hp", "bruno_hp", "arrow_damage",
                        "tongue_damage", "mouth_damage", "laser_damage", "turnstile_damage", "arrow_ramp_seconds"):
@@ -389,6 +418,8 @@ class Ball:
     vy: float
     color: int
     owner_id: int | None = None
+    kind: str = "normal"
+    damage: int = 1
 
 
 @dataclass
@@ -678,7 +709,7 @@ class Game:
 
     def attack(self, pid: int, target_x: object = None, target_y: object = None) -> bool:
         p = self.players.get(pid)
-        if p and self._has_effect(p, "eye_laser"):
+        if p and self._weapon_kind(p) in BEAM_WEAPONS:
             return self.set_fire(pid, True, target_x, target_y)
         if (self.phase != PLAYING or (self.boss_hp <= 0 and not self.bruno_active) or p is None or
                 not p.alive or not p.connected or self.elapsed < p.stunned_until or self.elapsed + 1e-9 < p.next_attack_at):
@@ -692,14 +723,48 @@ class Game:
         distance = math.hypot(to_x, to_y * 2)
         if distance <= 1e-9:
             return False
-        self.balls.append(Ball(float(x), float(y), BALL_SPEED * to_x / distance,
-                               BALL_SPEED * to_y / distance, p.color, p.id))
+        kind = self._weapon_kind(p)
+        damage = self.settings.fire_damage if kind == "fire" else 1
+        origins = [((x, y), 1.0), *[(position, self.settings.swarm_damage_multiplier)
+                                   for position in self._companion_positions(p)]]
+        for (sx, sy), multiplier in origins:
+            self.balls.append(Ball(float(sx), float(sy), BALL_SPEED * to_x / distance,
+                                   BALL_SPEED * to_y / distance, p.color, p.id, kind,
+                                   math.ceil(damage * multiplier)))
         p.next_attack_at = self.elapsed + self.settings.attack_cooldown
         return True
 
     def _has_effect(self, player: Player, kind: str) -> bool:
         effect = player.effects.get(kind)
         return effect is not None and effect.expires_at > self.elapsed + 1e-9
+
+    def _weapon_kind(self, player: Player, at: float | None = None) -> str:
+        at = self.elapsed if at is None else at
+        return next((kind for kind in WEAPON_UPGRADES if player.effects.get(kind) and
+                     player.effects[kind].expires_at > at + 1e-9), "normal")
+
+    def _beam_firing(self, player: Player, at: float | None = None) -> bool:
+        at = self.elapsed if at is None else at
+        return (self.phase == PLAYING and player.alive and player.connected and
+                self._weapon_kind(player, at) in BEAM_WEAPONS and player.fire_until > at + 1e-9 and
+                player.stunned_until <= at + 1e-9)
+
+    def _companion_positions(self, player: Player, position=None, at=None):
+        at = self.elapsed if at is None else at
+        if not player.effects.get("swarm") or player.effects["swarm"].expires_at <= at + 1e-9:
+            return []
+        x, y = position if position is not None else (player.x, player.y)
+        return [(max(1.5, min(W - 1.5, x + 3 + math.cos(self.elapsed * 2 + i * math.pi) * 9)),
+                 max(1.0, min(H - 1.5, y + 2 + math.sin(self.elapsed * 2 + i * math.pi) * 3))) for i in range(2)]
+
+    def _world_slow(self) -> float:
+        at = getattr(self, "_step_started_at", self.elapsed)
+        return 1 - self.settings.time_slow_percent / 100 if self.pickups.slow_until > at + 1e-9 else 1.0
+
+    def _boss_slow(self, target="boss") -> float:
+        at = getattr(self, "_step_started_at", self.elapsed)
+        cold = 1 - self.settings.cryo_slow_percent / 100 if self.pickups.frozen.get(target, 0) > at + 1e-9 else 1.0
+        return min(self._world_slow(), cold)
 
     def set_fire(self, pid: int, active: object, x: object = None, y: object = None) -> bool:
         player = self.players.get(pid)
@@ -709,7 +774,7 @@ class Game:
             player.fire_until = 0.0
             return True
         if (self.phase != PLAYING or not player.alive or not player.connected or
-                self.elapsed + 1e-9 < player.stunned_until or not self._has_effect(player, "eye_laser")):
+                self.elapsed + 1e-9 < player.stunned_until or self._weapon_kind(player) not in BEAM_WEAPONS):
             return False
         if any(type(value) not in (int, float) or not 0 <= value <= limit
                for value, limit in ((x, W), (y, H))):
@@ -938,11 +1003,19 @@ class Game:
     def _stop_pickups(self) -> None:
         self.pickups.items.clear()
         self.pickups.explosions.clear()
+        self.pickups.arcs.clear()
+        self.pickups.burns.clear()
+        self.pickups.frozen.clear()
+        self.pickups.heal_credit.clear()
+        self.pickups.slow_until = 0.0
         for player in self.players.values():
             player.effects.clear()
             player.fire_until = 0.0
 
     def _begin_scene(self, scene: str) -> None:
+        self.pickups.burns.clear()
+        self.pickups.frozen.clear()
+        self.pickups.arcs.clear()
         self._stop_mentor_attacks()
         self.bruno_laser_firing = False
         self.bruno_laser_warning = 0.0
@@ -1020,7 +1093,7 @@ class Game:
         return dy <= BRUNO_H / 2 and dx <= BRUNO_W / 2 - dy * BRUNO_W / (2 * BRUNO_H)
 
     def _move_bruno(self, dt: float) -> None:
-        self.bruno_x += self.bruno_direction * BRUNO_SPEED * dt
+        self.bruno_x += self.bruno_direction * BRUNO_SPEED * self._boss_slow("bruno") * dt
         if self.bruno_x <= 0 or self.bruno_x >= W - BRUNO_W:
             self.bruno_x = max(0.0, min(W - BRUNO_W, self.bruno_x))
             self.bruno_direction *= -1
@@ -1057,7 +1130,7 @@ class Game:
             return min(limit, self.settings.bruno_laser_duration - self.bruno_laser_elapsed)
         if self.bruno_laser_cooldown > 1e-9:
             return min(limit, self.bruno_laser_cooldown)
-        crossing = ((W - BRUNO_W) / 2 - self.bruno_x) / (self.bruno_direction * BRUNO_SPEED)
+        crossing = ((W - BRUNO_W) / 2 - self.bruno_x) / (self.bruno_direction * BRUNO_SPEED * self._boss_slow("bruno"))
         return min(limit, crossing) if crossing > 1e-9 else limit
 
     def _update_bruno(self, dt: float) -> tuple[tuple[float, float], tuple[float, float]] | None:
@@ -1161,6 +1234,7 @@ class Game:
             return
         remaining = dt
         while remaining > 1e-9:
+            self._step_started_at = self.elapsed
             # Split at dash expiration: both movement and protection stop at
             # the configured duration, even when it falls between server ticks.
             boundary = min((p.dash_remaining for p in self.alive()
@@ -1169,6 +1243,13 @@ class Game:
                        max(1e-9, self.pickups.upgrade_timer))
             if self.pickups.items or any(p.effects for p in self.alive()):
                 step = min(step, TICK)
+            if self.pickups.burns or self.pickups.frozen or self.pickups.slow_until > self.elapsed:
+                step = min(step, TICK)
+            boundaries = [self.pickups.slow_until, *self.pickups.frozen.values(),
+                          *[burn.expires_at for burn in self.pickups.burns.values()]]
+            for boundary_at in boundaries:
+                if boundary_at > self.elapsed + 1e-9:
+                    step = min(step, boundary_at - self.elapsed)
             for p in self.alive():
                 for effect in p.effects.values():
                     if effect.expires_at > self.elapsed + 1e-9:
@@ -1183,7 +1264,9 @@ class Game:
                 step = self._bruno_step_limit(min(step, TICK))
             self._tick(step)
             for p in self.alive():
-                p.stamina = min(p.max_stamina, p.stamina + self.settings.stamina_regen * step)
+                coffee = p.effects.get("coffee")
+                multiplier = 1 + self.settings.coffee_regen_bonus / 100 if coffee and coffee.expires_at > self.elapsed - step + 1e-9 else 1
+                p.stamina = min(p.max_stamina, p.stamina + self.settings.stamina_regen * multiplier * step)
                 p.dash_remaining = max(0.0, p.dash_remaining - step)
                 if p.dash_remaining < 1e-9:
                     p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
@@ -1237,6 +1320,7 @@ class Game:
             if self.timer <= 1e-9:
                 self.phase = PLAYING
         elif self.phase == PLAYING:
+            self._step_started_at = self.elapsed
             for player in self.alive():
                 player.survival_time += max(0.0, dt)
             self.elapsed += dt
@@ -1393,6 +1477,8 @@ class Game:
                                              self.rng.randrange(360)))
 
     def _sweep_zhukov_projectile(self, projectile, dt: float, previous, previous_boss=None):
+        if not isinstance(projectile, FlyingKeyboard):
+            dt *= self._world_slow()
         x, y, angle = projectile.x, projectile.y, projectile.angle
         keyboard = isinstance(projectile, FlyingKeyboard)
         radius = 24 if keyboard else len(projectile.text) / 2
@@ -1407,7 +1493,8 @@ class Game:
             t = i / steps
             nx, ny = x + projectile.vx * dt * t, y + projectile.vy * dt * t
             cells = projectile.cells(nx, ny, angle + rotation * t)
-            if not keyboard and self._shield_blocks(((c, r) for c, r, _ in cells), t, previous):
+            if not keyboard and (self._shield_blocks(((c, r) for c, r, _ in cells), t, previous) or
+                                 self._lightning_intercepts(((c, r) for c, r, _ in cells), t, previous)):
                 return "consumed", t
             for player in self.alive():
                 if player.dash_remaining > 0 or (not keyboard and player.id in projectile.hit_players):
@@ -1471,7 +1558,7 @@ class Game:
         target = self._zhukov_target()
         if self.zhukov_state == "preparation" and target and self.zhukov_book_timer <= 0:
             x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
-            nx, ny = chase_point((x, y), target.center, self.settings.zhukov_speed, dt)
+            nx, ny = chase_point((x, y), target.center, self.settings.zhukov_speed * self._boss_slow(), dt)
             self.man_x, self.man_y = max(0.0, min(W - ZHUKOV_W, nx - ZHUKOV_W / 2)), max(0.0, min(H - ZHUKOV_H, ny - ZHUKOV_H / 2))
             travel = math.hypot(self.man_x - previous_boss[0], (self.man_y - previous_boss[1]) * 2)
             self.man_moving = travel > 1e-9
@@ -1561,7 +1648,7 @@ class Game:
         dx, dy = tx - self.man_x - MENTOR_W / 2, ty - self.man_y - MENTOR_H / 2
         distance = math.hypot(dx, dy * 2)
         old_x, old_y = self.man_x, self.man_y
-        factor = min(1.0, self.man_speed * dt / distance) if distance else 0.0
+        factor = min(1.0, self.man_speed * self._boss_slow() * dt / distance) if distance else 0.0
         self.man_x = max(0.0, min(W - MENTOR_W, self.man_x + dx * factor))
         self.man_y = max(0.0, min(H - MENTOR_H, self.man_y + dy * factor))
         travel = math.hypot(self.man_x - old_x, (self.man_y - old_y) * 2)
@@ -1640,6 +1727,7 @@ class Game:
                     break
 
     def _move_torpedoes(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
+        dt *= self._world_slow()
         kept = []
         for torpedo in self.torpedoes:
             old_angle = torpedo.angle
@@ -1675,7 +1763,9 @@ class Game:
                     continue
                 candidates.append((p, old_x, old_y))
             consumed = False
-            if not candidates:
+            lightning_active = any(self._weapon_kind(p, getattr(self, "_step_started_at", self.elapsed)) == "lightning" and
+                                   self._beam_firing(p, getattr(self, "_step_started_at", self.elapsed)) for p in alive)
+            if not candidates and not lightning_active:
                 if any(0 <= col < W and 0 <= row < H for col, row, _ in torpedo.cells(end_x, end_y)):
                     torpedo.x, torpedo.y = end_x, end_y
                     kept.append(torpedo)
@@ -1688,6 +1778,9 @@ class Game:
                 progress = i / steps
                 cells = torpedo.cells(torpedo.x + vx * dt * progress, torpedo.y + vy * dt * progress,
                                       old_angle + (torpedo.angle - old_angle) * progress)
+                if self._lightning_intercepts(((c, r) for c, r, _ in cells), progress, previous):
+                    consumed = True
+                    break
                 for p, old_x, old_y in candidates:
                     px = int(old_x + (p.x - old_x) * progress)
                     py = int(old_y + (p.y - old_y) * progress)
@@ -1751,7 +1844,7 @@ class Game:
         distance = math.hypot(to_x, to_y * 2)
         if distance == 0:
             return
-        step = min(distance, self.man_speed * dt)
+        step = min(distance, self.man_speed * self._boss_slow() * dt)
         dx, dy = to_x / distance * step, to_y / distance * step
         steps = max(1, math.ceil(max(abs(dx), abs(dy)) * 2))
         old_x, old_y = self.man_x, self.man_y
@@ -1807,26 +1900,91 @@ class Game:
             self.boss_hit = .12
             self.encounter.on_hit(self)
 
-    def _player_laser_rays(self, player, position=None, boss_positions=None):
-        rays = []
+    def _cast_weapon_ray(self, eye, aim, boss_positions=None):
+        end = laser_endpoint(eye, aim)
+        hits = []
+        for target, (active, (bx, by), shape) in self._boss_shapes().items():
+            if active:
+                if boss_positions is not None:
+                    bx, by = boss_positions[target]
+                t = segment_polygon_hit(eye[0] - bx, eye[1] - by, end[0] - bx, end[1] - by, shape)
+                if t is not None:
+                    hits.append((t, target))
+        target = None
+        if hits:
+            t, target = min(hits)
+            end = (eye[0] + (end[0] - eye[0]) * t, eye[1] + (end[1] - eye[1]) * t)
+        return eye, end, target
+
+    def _weapon_ray_groups(self, player, position=None, boss_positions=None, at=None):
+        mode = self._weapon_kind(player, at)
+        if mode not in BEAM_WEAPONS:
+            return []
         px, py = position if position is not None else (player.x, player.y)
-        for dx in (2.5, 4.5):
-            eye = px + dx, py + .5
-            end = laser_endpoint(eye, player.fire_aim)
-            hits = []
-            for target, (active, (bx, by), shape) in self._boss_shapes().items():
-                if active:
-                    if boss_positions is not None:
-                        bx, by = boss_positions[target]
-                    t = segment_polygon_hit(eye[0] - bx, eye[1] - by, end[0] - bx, end[1] - by, shape)
-                    if t is not None:
-                        hits.append((t, target))
-            target = None
-            if hits:
-                t, target = min(hits)
-                end = (eye[0] + (end[0] - eye[0]) * t, eye[1] + (end[1] - eye[1]) * t)
-            rays.append((eye, end, target))
-        return rays
+        eyes = [(px + dx, py + .5) for dx in (2.5, 4.5)] if mode == "eye_laser" else [(px + 3, py + 2)]
+        groups = [([self._cast_weapon_ray(eye, player.fire_aim, boss_positions) for eye in eyes], 1.0)]
+        for eye in self._companion_positions(player, position, at):
+            groups.append(([self._cast_weapon_ray(eye, player.fire_aim, boss_positions)], self.settings.swarm_damage_multiplier))
+        return groups
+
+    def _player_laser_rays(self, player, position=None, boss_positions=None):
+        return [ray for rays, _ in self._weapon_ray_groups(player, position, boss_positions) for ray in rays]
+
+    def _lightning_intercepts(self, cells, fraction=1.0, previous=None):
+        at = getattr(self, "_step_started_at", self.elapsed)
+        players = [p for p in self.alive() if self._weapon_kind(p, at) == "lightning" and self._beam_firing(p, at)]
+        if not players:
+            return False
+        cells = tuple(cells)
+        previous = previous if previous is not None else getattr(self, "_previous_flies", {})
+        current_bosses = {key: position for key, (_, position, _) in self._boss_shapes().items()}
+        old = getattr(self, "_previous_bosses", current_bosses)
+        bosses = {key: (old[key][0] * (1 - fraction) + x * fraction, old[key][1] * (1 - fraction) + y * fraction)
+                  for key, (x, y) in current_bosses.items()}
+        for player in players:
+            px, py = previous.get(player.id, (player.x, player.y))
+            position = px * (1 - fraction) + player.x * fraction, py * (1 - fraction) + player.y * fraction
+            for rays, _ in self._weapon_ray_groups(player, position, bosses, at):
+                for (ax, ay), (bx, by), _ in rays:
+                    dx, dy = bx - ax, (by - ay) * 2
+                    length = dx * dx + dy * dy
+                    for x, y in cells:
+                        t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * 2 * dy) / length)) if length else 0
+                        if math.hypot(x - ax - dx * t, (y - ay) * 2 - dy * t) <= .8:
+                            return True
+        return False
+
+    def _chain_lightning(self, player, target):
+        vulnerable = self._vulnerable_bosses()
+        if target not in vulnerable:
+            return
+        x, y, _ = vulnerable[target]
+        if self.final_phase:
+            other = next((key for key in vulnerable if key != target), None)
+            if other is not None:
+                bx, by, _ = vulnerable[other]
+                if math.hypot(bx - x, (by - y) * 2) <= self.settings.lightning_chain_radius:
+                    self.pickups.arcs.append({"start": (x, y), "end": (bx, by), "until": self.elapsed + .15})
+                    self._damage_boss(other, self.settings.lightning_chain_damage, player.id)
+                    self._resolve_round()
+            return
+        # Extra discharge damages the primary target and can destroy a nearby projectile.
+        self._damage_boss(target, self.settings.lightning_chain_damage, player.id)
+        if self.phase != PLAYING:
+            return
+        candidates = []
+        for collection in (self.arrows, self.questions, self.torpedoes):
+            for projectile in collection:
+                cells = projectile.cells(projectile.x, projectile.y) if isinstance(projectile, Arrow) else projectile.cells()
+                point = min(((cell[0], cell[1]) for cell in cells), key=lambda cell: math.hypot(cell[0] - x, (cell[1] - y) * 2))
+                distance = math.hypot(point[0] - x, (point[1] - y) * 2)
+                if distance <= self.settings.lightning_chain_radius:
+                    candidates.append((distance, collection, projectile, point))
+        if candidates:
+            _, collection, projectile, point = min(candidates, key=lambda item: item[0])
+            collection.remove(projectile)
+            self.pickups.arcs.append({"start": (x, y), "end": point, "until": self.elapsed + .15})
+        self._resolve_round()
 
     def _pickup_position_free(self, x, y):
         for active, (bx, by), shape in self._boss_shapes().values():
@@ -1852,7 +2010,7 @@ class Game:
             px, py = previous.get(player.id, (player.x, player.y))
             cx = px + (player.x - px) * fraction + FLY_W // 2
             cy = py + (player.y - py) * fraction + FLY_H // 2
-            if any(math.hypot(col - cx, (row - cy) * 2) <= SHIELD_RADIUS for col, row in cells):
+            if any(math.hypot(col - cx, (row - cy) * 2) <= self.settings.shield_radius for col, row in cells):
                 return True
         return False
 
@@ -1882,9 +2040,11 @@ class Game:
                         hits.append((hit, name))
             if hits:
                 target = min(hits)[1]
-                self._damage_boss(target, 1, ball.owner_id)
+                self._damage_boss(target, ball.damage, ball.owner_id)
                 if self.phase != PLAYING:
                     return
+                if ball.kind == "fire":
+                    self.pickups.ignite(self, target, ball.owner_id)
             elif 0 <= new_x < W and 0 <= new_y < H:
                 ball.x, ball.y = new_x, new_y
                 kept.append(ball)
@@ -1999,6 +2159,7 @@ class Game:
         self.turnstiles = kept
 
     def _move_arrows(self, dt: float) -> None:
+        dt *= self._world_slow()
         kept: list[Arrow] = []
         for a in self.arrows:
             destroyed = False
@@ -2007,7 +2168,9 @@ class Game:
                 swallowed = self._curve_into_mouth(a, dt)
                 steps = max(1, math.ceil(math.hypot(a.x - old_x, (a.y - old_y) * 2)))
                 destroyed = any(self._shield_blocks(a.cells(old_x + (a.x - old_x) * i / steps,
-                                                          old_y + (a.y - old_y) * i / steps), i / steps)
+                                                          old_y + (a.y - old_y) * i / steps), i / steps) or
+                                self._lightning_intercepts(a.cells(old_x + (a.x - old_x) * i / steps,
+                                                                  old_y + (a.y - old_y) * i / steps), i / steps)
                                 for i in range(steps + 1))
                 if not swallowed and not destroyed:
                     kept.append(a)
@@ -2022,7 +2185,7 @@ class Game:
                 x = a.x + (new_x - a.x) * i / steps
                 y = a.y + (new_y - a.y) * i / steps
                 cells = a.cells(x, y)
-                if self._shield_blocks(cells, i / steps):
+                if self._shield_blocks(cells, i / steps) or self._lightning_intercepts(cells, i / steps):
                     destroyed = True
                     break
                 if any(a.in_catch_zone(col, row, self.man_x, self.man_y)
@@ -2057,6 +2220,7 @@ class Game:
         return False
 
     def _eliminate(self, p: Player, text: str) -> None:
+        self.pickups.heal_credit.pop(p.id, None)
         p.effects.clear()
         p.fire_until = 0.0
         p.hp = 0
@@ -2212,9 +2376,13 @@ class Game:
             "final_phase": self.final_phase,
             "turnstiles": [[math.floor(gate.x), math.floor(gate.y), gate.angle] for gate in self.turnstiles],
             "settings": asdict(self.settings),
-            "pickups": self.pickups.snapshot(),
+            "pickups": self.pickups.snapshot(self.elapsed),
+            "lightning_arcs": [{"start": arc["start"], "end": arc["end"]} for arc in self.pickups.arcs
+                               if arc["until"] > self.elapsed],
+            "world_effects": [{"id": "time_slow", "icon": "⏳", "remaining": round(self.pickups.slow_until - self.elapsed, 3)}]
+                             if self.pickups.slow_until > self.elapsed else [],
             "upgrades": [{"id": key, "name": upgrade.name, "icon": upgrade.icon} for key, upgrade in UPGRADES.items()],
-            "shield_radius": SHIELD_RADIUS,
+            "shield_radius": self.settings.shield_radius,
             "effect_time": self.elapsed,
             "explosions": [{"x": effect["x"], "y": effect["y"],
                             "progress": 1 - max(0, effect["until"] - self.elapsed) / .8}
@@ -2226,6 +2394,8 @@ class Game:
                      "moving": self.man_moving, "step": int(self.walk_distance / 2) % 2,
                      "writing": (self.bruno_active and not self.final_phase) or self.scene == "bruno_intro",
                      "absorbing": self.scene == "turnstile_absorb",
+                     "burning": "boss" in self.pickups.burns,
+                     "frozen": self.pickups.frozen.get("boss", 0) > self.elapsed,
                      "mouth": self.mouth},
             "mentor": {"beam": {"state": self.mentor_beam_state,
                                    "axis": self.mentor_beam_axis,
@@ -2254,6 +2424,8 @@ class Game:
                        "questions": [{"cells": q.cells(), "hue": q.hue, "reflected": q.reflected} for q in self.questions],
                        "keyboards": [keyboard.cells() for keyboard in self.flying_keyboards]},
             "bruno": {"active": self.bruno_active, "hp": self.bruno_hp,
+                      "burning": "bruno" in self.pickups.burns,
+                      "frozen": self.pickups.frozen.get("bruno", 0) > self.elapsed,
                       "max_hp": self.bruno_max_hp, "hit": self.bruno_hit > 0,
                       "x": self.bruno_x, "y": self.bruno_y,
                       "w": BRUNO_W, "h": BRUNO_H,
@@ -2285,6 +2457,10 @@ class Game:
                 "dash_vx": p.dash_vx, "dash_vy": p.dash_vy,
                 "stunned": self.elapsed + 1e-9 < p.stunned_until,
                 "stun_remaining": round(max(0.0, p.stunned_until - self.elapsed), 4),
+                "weapon": self._weapon_kind(p),
+                "companions": self._companion_positions(p) if p.alive and p.connected else [],
+                "healing_radius": self.settings.healing_cloud_radius if self._has_effect(p, "healing_cloud") else 0,
+                "weapon_rays": [[eye, end] for eye, end, _ in self._player_laser_rays(p)] if self._beam_firing(p) else [],
                 "effects": [{"id": key, "icon": UPGRADES[key].icon, "name": UPGRADES[key].name,
                              "remaining": round(max(0, effect.expires_at - self.elapsed), 3)}
                             for key, effect in p.effects.items() if effect.expires_at > self.elapsed + 1e-9],
@@ -2296,7 +2472,7 @@ class Game:
             "arrows": [[math.floor(a.x), math.floor(a.y),
                         DIRECTIONS.index((a.dx, a.dy)) if (a.dx, a.dy) in DIRECTIONS else 0]
                        for a in self.arrows],
-            "balls": [[round(b.x, 2), round(b.y, 2), b.color] for b in self.balls],
+            "balls": [[round(b.x, 2), round(b.y, 2), b.color, b.kind] for b in self.balls],
             "tongue": {
                 "state": self.tongue_state,
                 "locked": self.tongue_state == "warn" and self.tongue_timer <= TONGUE_LOCK,
