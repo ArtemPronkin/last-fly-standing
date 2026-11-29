@@ -25,10 +25,13 @@
 Windows / PowerShell:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r multiplayer/requirements-dev.txt
-.\.venv\Scripts\python.exe -m uvicorn app:app --app-dir multiplayer --host 127.0.0.1 --port 8766
+py -3.13 -m venv .venv313
+.\.venv313\Scripts\python.exe -m pip install -r multiplayer/requirements-dev.txt
+.\.venv313\Scripts\python.exe -m uvicorn app:app --app-dir multiplayer --host 127.0.0.1 --port 8766
 ```
+
+Для следующих запусков достаточно последней команды. Она использует окружение
+`.venv313`, созданное установленным Python 3.13 через Windows Python Launcher.
 
 Linux / macOS:
 

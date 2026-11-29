@@ -11,6 +11,7 @@
 
 # Python environments, dependencies and caches.
 .venv/
+.venv313/
 venv/
 env/
 .test-runtime*/
