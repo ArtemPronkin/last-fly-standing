@@ -63,7 +63,7 @@ node --test multiplayer/tests/test_classes_client.cjs
 | Жуков: методичка, стан, вопросы, лечение и финал | `test_zhukov.py`, `test_zhukov_client.cjs`, `test_shooting_client.cjs` |
 | Настраиваемая скорость и предсказание движения | `test_settings.py`, `test_movement_client.cjs` |
 | HP и укусы | `test_health.py`, `test_mouth.py` |
-| Выбор класса, Q/E, Боевой заход после дэша, хитин, выводок до 5, перехваты и изоляция команд | `test_classes.py`, `test_classes_client.cjs`; браузер: лобби, пауза, возобновление, рестарт и узкий экран |
+| Выбор класса, Q/E, Боевой заход после дэша, хитин, выводок до 3 по умолчанию, настройки классов, перехваты и изоляция команд | `test_classes.py`, `test_classes_client.cjs`; браузер: лобби, пауза, возобновление, рестарт и узкий экран |
 | Стамина, длительность и защита дэша | `test_dash.py` |
 | Порог 50%, первый Bruno, паузы | `test_bruno.py` |
 | Слежение лазеров, луч до границы, лазерные таймеры | `test_bruno_lasers.py` |

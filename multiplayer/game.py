@@ -11,7 +11,7 @@ from functools import lru_cache
 from itertools import count
 from pickups import (PickupSystem, Effect, UPGRADES, PICKUP_RADIUS, FIRE_LEASE,
                      UPGRADE_LIMITS, BEAM_WEAPONS, WEAPON_UPGRADES, WAVE_VALUE_MULTIPLIERS)
-from fly_classes import CLASSES, ClassState, FlyClassRules
+from fly_classes import CLASS_LIMITS, CLASS_INTEGER_FIELDS, ClassState, FlyClassRules, class_catalog
 from encounters import Encounter, TimurEncounter, MentorEncounter, ZhukovEncounter, WaveRotation
 from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
                     TERMINATOR_ART, QUESTIONS, TheoryQuestion, FlyingKeyboard,
@@ -172,6 +172,37 @@ ENCOUNTERS = {
 
 @dataclass(frozen=True)
 class RoomSettings:
+    ace_run_duration: float = 2
+    ace_run_attack_bonus: float = 40
+    ace_boost_duration: float = 4
+    ace_boost_cooldown: float = 12
+    ace_boost_speed_multiplier: float = 1.6
+    ace_boost_dash_cost_multiplier: float = 0.5
+    ace_overload_duration: float = 4
+    ace_overload_cooldown: float = 35
+    ace_overload_attack_multiplier: float = 3
+    ace_overload_hit_extension: float = 0.2
+    ace_overload_max_duration: float = 8
+    armored_chitin_regen: float = 10
+    armored_barrier_duration: float = 5
+    armored_barrier_cooldown: float = 12
+    armored_barrier_radius: float = 10
+    armored_barrier_angle: float = 120
+    armored_rally_duration: float = 8
+    armored_rally_cooldown: float = 35
+    armored_rally_radius: float = 25
+    queen_brood_max: int = 3
+    queen_brood_initial: int = 1
+    queen_brood_growth_interval: float = 3
+    queen_brood_loss: int = 1
+    queen_brood_damage: float = 0.5
+    queen_focus_duration: float = 6
+    queen_focus_cooldown: float = 12
+    queen_focus_damage_multiplier: float = 2
+    queen_swarm_duration: float = 30
+    queen_swarm_cooldown: float = 40
+    queen_swarm_radius: float = 12
+    queen_swarm_charges_per_companion: int = 3
     boss_type: str = "waves"
     eye_laser_damage_wave_multiplier: float = 1.2
     fire_damage_wave_multiplier: float = 1.2
@@ -280,6 +311,7 @@ class RoomSettings:
         limits = {
             **{key: (0, 10) for key in WAVE_VALUE_MULTIPLIERS.values()},
             **UPGRADE_LIMITS,
+            **CLASS_LIMITS,
             "heart_spawn_interval": (.1, 300),
             "upgrade_spawn_min": (.1, 300), "upgrade_spawn_max": (.1, 300),
             "eye_laser_duration": (.1, 120),
@@ -341,7 +373,7 @@ class RoomSettings:
             low, high = limits[key]
             if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
                 raise ValueError("Setting outside allowed range")
-            if key in ("fire_damage", "lightning_chain_damage", "revive_hp",
+            if key in CLASS_INTEGER_FIELDS or key in ("fire_damage", "lightning_chain_damage", "revive_hp",
                        "zhukov_hp", "zhukov_obstacle_count", "zhukov_book_damage", "zhukov_question_damage", "zhukov_keyboard_damage",
                        "mentor_hp", "mentor_beam_damage", "mentor_torpedo_damage",
                        "player_hp", "boss_hp", "bruno_hp", "arrow_damage",
@@ -353,6 +385,10 @@ class RoomSettings:
         result = replace(self, **cleaned)
         if result.upgrade_spawn_min > result.upgrade_spawn_max:
             raise ValueError("Minimum drop interval exceeds maximum")
+        if result.queen_brood_initial > result.queen_brood_max:
+            raise ValueError("Initial brood exceeds maximum")
+        if result.ace_overload_duration > result.ace_overload_max_duration:
+            raise ValueError("Overload duration exceeds its extension cap")
         return result
 
 
@@ -607,7 +643,7 @@ class Game(FlyClassRules):
         for player in self.players.values():
             player.effects.clear()
             player.fire_until = 0.0
-            player.skills = ClassState()
+            player.skills = self._new_class_state()
         self.boss_type = boss_type or (next(iter(ENCOUNTERS)) if self.settings.boss_type == "waves"
                                        else self.settings.boss_type)
         self.zhukov_obstacles = []
@@ -702,6 +738,7 @@ class Game(FlyClassRules):
                         secrets.token_urlsafe(18), hp=self.settings.player_hp,
                         max_hp=self.settings.player_hp, stamina=self.settings.stamina_max,
                         max_stamina=self.settings.stamina_max)
+        player.skills = self._new_class_state(self.elapsed)
         self.next_id += 1
         self.players[player.id] = player
         if self.host_id is None:
@@ -767,7 +804,8 @@ class Game(FlyClassRules):
         self.class_aim(pid, target_x, target_y)
         origins = [((x, y), damage)]
         if kind == "normal" and not self._queen_defending(p):
-            brood_damage = 1.0 if p.skills.q_until > self.elapsed else .5
+            brood_damage = self.settings.queen_brood_damage * (
+                self.settings.queen_focus_damage_multiplier if p.skills.q_until > self.elapsed else 1)
             origins.extend((position, brood_damage) for position in self._brood_positions(p))
         for (sx, sy), shot_damage in origins:
             self.balls.append(Ball(float(sx), float(sy), BALL_SPEED * to_x / distance,
@@ -876,6 +914,8 @@ class Game(FlyClassRules):
         except ValueError:
             return "invalid"
         self.settings = settings
+        for p in self.players.values():
+            p.skills = self._new_class_state(self.elapsed)
         if self.phase == LOBBY:
             if self.boss_type != settings.boss_type:
                 self._clear_arena()
@@ -2217,7 +2257,7 @@ class Game(FlyClassRules):
                 if target is not None:
                     owner = self.players.get(ball.owner_id)
                     if ball.overload and owner and owner.alive and owner.skills.e_until > self.elapsed and target in self._vulnerable_bosses():
-                        owner.skills.e_until = min(owner.skills.overload_cap, owner.skills.e_until + .2)
+                        owner.skills.e_until = min(owner.skills.overload_cap, owner.skills.e_until + self.settings.ace_overload_hit_extension)
                     self._damage_boss(target, ball.damage, ball.owner_id)
                     if self.phase != PLAYING:
                         return
@@ -2320,7 +2360,9 @@ class Game(FlyClassRules):
             player_travel = max(player_travel, math.hypot(p.x - px, (p.y - py) * 2))
             if p.connected and p.class_id == "armored" and p.skills.q_until > at + 1e-9:
                 # Enclose the entire moving arc, including integer-cell rounding.
-                barriers.append((p, (left + 3 - 11, top + 2 - 6, right + 3 + 11, bottom + 2 + 6)))
+                radius = self.settings.armored_barrier_radius
+                barriers.append((p, (left + 3 - radius - 1, top + 2 - radius / 2 - 1,
+                                     right + 3 + radius + 1, bottom + 2 + radius / 2 + 1)))
         lightning_paths = {}
         for gate in self.turnstiles:
             vx, vy = gate.velocity
@@ -2452,10 +2494,10 @@ class Game(FlyClassRules):
             return False
         if self._class_absorbs(p):
             return True  # A blocked hit is consumed, unlike an invulnerable dash.
-        p.skills.chitin_at = self.elapsed + 10
-        p.skills.brood_at = self.elapsed + 3
+        p.skills.chitin_at = self.elapsed + self.settings.armored_chitin_regen
+        p.skills.brood_at = self.elapsed + self.settings.queen_brood_growth_interval
         if p.class_id == "queen":
-            p.skills.brood = max(0, p.skills.brood - 1)
+            p.skills.brood = max(0, p.skills.brood - self.settings.queen_brood_loss)
         p.hp = max(0, round(p.hp - amount, 6))
         p.hit_until = self.elapsed + 0.2
         if p.hp == 0:
@@ -2596,7 +2638,7 @@ class Game(FlyClassRules):
                               "survival_ranking": [dict(row) for row in self.match_results["survival_ranking"]]}
                              if self.match_results is not None else None,
             "encounters": [{"id": key, "name": boss.name} for key, boss in ENCOUNTERS.items()],
-            "classes": [{"id": key, **value} for key, value in CLASSES.items()],
+            "classes": class_catalog(self.settings),
             "music": {"playing": self.phase in (COUNTDOWN, PLAYING, CUTSCENE),
                       "position": round(self.music_elapsed, 3), "seed": self.music_seed},
             "scene": self.scene,
