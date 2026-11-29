@@ -77,6 +77,7 @@ MENTOR_ART = tuple(r"""      .-~~~~~-.
 """.splitlines())
 MENTOR_W, MENTOR_H = max(map(len, MENTOR_ART)), len(MENTOR_ART)
 MENTOR_BEAM_HIT_INTERVAL = 0.5
+MENTOR_MONEY_PARTICLE_SECONDS = 0.65
 TORPEDO_TURN_RATE = 0.7  # Radians/second; a fly can evade the gentle homing.
 TORPEDO_ART = tuple(r"""   ~      |\   ___________________
  ~   -----| |=|                   `-._
@@ -189,6 +190,8 @@ class RoomSettings:
     zhukov_ricochet_multiplier: float = 4.0
     zhukov_keyboard_damage: int = 1
     mentor_hp: int = 300
+    mentor_money_radius: float = 30.0
+    mentor_money_rate: float = 1.0
     mentor_beam_thickness: float = 2.0
     mentor_beam_duration: float = 5.0
     mentor_beam_cooldown: float = 3.0
@@ -239,6 +242,7 @@ class RoomSettings:
             "zhukov_question_damage": (0, 10000), "zhukov_ricochet_multiplier": (1, 10),
             "zhukov_keyboard_damage": (0, 10000),
             "mentor_hp": (1, 10000),
+            "mentor_money_radius": (1, 80), "mentor_money_rate": (0, 10),
             "mentor_beam_thickness": (1, 20),
             "mentor_beam_duration": (0.1, 30),
             "mentor_beam_cooldown": (0, 60),
@@ -348,7 +352,7 @@ class Player:
     dy: int = 0
     alive: bool = False
     next_attack_at: float = 0.0
-    hp: int = PLAYER_MAX_HP
+    hp: float = PLAYER_MAX_HP
     max_hp: int = PLAYER_MAX_HP
     hit_until: float = 0.0
     in_mouth: bool = False
@@ -552,6 +556,8 @@ class Game:
         self.mentor_beam_timer = 0.0
         self.mentor_beam_axis = "horizontal"
         self.mentor_beam_next_hit: dict[int, float] = {}
+        self.mentor_money_charge: dict[int, float] = {}
+        self.mentor_money_particles: list[tuple[float, float, float]] = []
         self.mentor_torpedo_timer = self.settings.mentor_torpedo_interval
         self.mentor_bursts = 0
         self.arrows: list[Arrow] = []
@@ -1486,6 +1492,8 @@ class Game:
         self.mentor_beam_state = "idle"
         self.mentor_beam_timer = 0.0
         self.mentor_beam_next_hit.clear()
+        self.mentor_money_charge.clear()
+        self.mentor_money_particles.clear()
 
     def _prepare_mentor_attacks(self) -> None:
         if self.phase != PLAYING or not self.alive() or self.boss_hp <= 0:
@@ -1545,10 +1553,49 @@ class Game:
         if self.mentor_beam_state == "active":
             self._damage_mentor_beams(previous)
         self._move_torpedoes(dt, previous)
+        self._drain_mentor_money(dt, previous, previous_bosses[0])
         self.mentor_beam_timer = max(0.0, self.mentor_beam_timer - dt)
         self.mentor_torpedo_timer = max(0.0, self.mentor_torpedo_timer - dt)
         self._resolve_round()
         self._prepare_mentor_attacks()
+
+    def _drain_mentor_money(self, dt: float, previous: dict[int, tuple[float, float]],
+                            previous_boss: tuple[float, float]) -> None:
+        self.mentor_money_particles = [(x, y, at) for x, y, at in self.mentor_money_particles
+                                       if self.elapsed - at < MENTOR_MONEY_PARTICLE_SECONDS]
+        if self.phase != PLAYING or self.boss_hp <= 0:
+            return
+        rate, radius = self.settings.mentor_money_rate, self.settings.mentor_money_radius
+        charges = {}
+        for p in self.alive():
+            if not p.connected or p.dash_remaining > 0 or rate <= 0:
+                continue
+            px, py = previous.get(p.id, (p.x, p.y))
+            # Relative center paths, in screen units, give exact time inside the circle.
+            ax = px + FLY_W // 2 - previous_boss[0] - MENTOR_W / 2
+            ay = (py + FLY_H // 2 - previous_boss[1] - MENTOR_H / 2) * 2
+            bx = p.x + FLY_W // 2 - self.man_x - MENTOR_W / 2
+            by = (p.y + FLY_H // 2 - self.man_y - MENTOR_H / 2) * 2
+            dx, dy = bx - ax, by - ay
+            a, b, c = dx * dx + dy * dy, 2 * (ax * dx + ay * dy), ax * ax + ay * ay - radius * radius
+            if a <= 1e-18:
+                exposure = 1.0 if c <= 0 else 0.0
+            else:
+                discriminant = b * b - 4 * a * c
+                if discriminant <= 0:
+                    exposure = 0.0
+                else:
+                    root = math.sqrt(discriminant)
+                    exposure = max(0.0, min(1.0, (-b + root) / (2 * a)) - max(0.0, (-b - root) / (2 * a)))
+            charge = (self.mentor_money_charge.get(p.id, 0.0) if c <= 0 else 0.0) + exposure * dt * rate
+            pulses = math.floor(charge + 1e-9)
+            for _ in range(pulses):
+                if not self._damage(p, .5, f"IT MENTOR высосал деньги у {p.name}"):
+                    break
+                self.mentor_money_particles.append((p.x + FLY_W // 2, p.y + FLY_H // 2, self.elapsed))
+            if p.alive and bx * bx + by * by <= radius * radius:
+                charges[p.id] = max(0.0, charge - pulses)
+        self.mentor_money_charge = charges
 
     def _damage_mentor_beams(self, previous: dict[int, tuple[float, float]]) -> None:
         horizontal = self.mentor_beam_axis == "horizontal"
@@ -1993,7 +2040,7 @@ class Game:
         p.dx = p.dy = 0
         self._post(text)
 
-    def _damage(self, p: Player, amount: int, text: str) -> bool:
+    def _damage(self, p: Player, amount: float, text: str) -> bool:
         """All hazards, including future attacks, share this dash-immunity gate."""
         if (self.phase != PLAYING or not p.alive or not p.connected or
                 amount <= 0 or p.dash_remaining > 0):
@@ -2157,7 +2204,15 @@ class Game:
                                    "thickness": self.settings.mentor_beam_thickness,
                                    "positions": [H * k / 4 if self.mentor_beam_axis == "horizontal" else W * k / 4
                                                  for k in (1, 2, 3)]},
-                       "torpedoes": [torpedo.cells() for torpedo in self.torpedoes]},
+                       "torpedoes": [torpedo.cells() for torpedo in self.torpedoes],
+                       "money": {"active": self.boss_type == "mentor" and self.phase == PLAYING and
+                                             self.boss_hp > 0 and self.settings.mentor_money_rate > 0,
+                                 "radius": self.settings.mentor_money_radius,
+                                 "rate": self.settings.mentor_money_rate,
+                                 "center": [self.man_x + MENTOR_W / 2, self.man_y + MENTOR_H / 2],
+                                 "particles": [{"x": x, "y": y,
+                                                "progress": max(0.0, min(1.0, (self.elapsed - at) / MENTOR_MONEY_PARTICLE_SECONDS))}
+                                               for x, y, at in self.mentor_money_particles]}},
             "zhukov": {"state": self.zhukov_state, "stage_timer": round(self.zhukov_stage_timer, 3),
                        "blush": self.zhukov_blush > 0,
                        "typing": "log.info()" if int(self.elapsed * 6) % 2 == 0 else "sout",

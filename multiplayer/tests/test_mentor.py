@@ -17,7 +17,8 @@ def fighting(players=1, **settings):
     game = g.Game(random.Random(8))
     group = [game.add_player(f"P{i}") for i in range(players)]
     assert game.update_settings(group[0].id, {"boss_type": "mentor", "player_hp": 100,
-                                            "mentor_beam_damage": 0, "mentor_torpedo_damage": 0} | settings) is None
+                                            "mentor_beam_damage": 0, "mentor_torpedo_damage": 0,
+                                            "mentor_money_rate": 0} | settings) is None
     assert game.start(group[0].id)
     game.tick(g.COUNTDOWN_SECONDS)
     game.man_speed = 0
@@ -28,6 +29,130 @@ def hit(game, count):
     game.balls = [g.Ball(game.man_x + g.MENTOR_W / 2, game.man_y + g.MENTOR_H / 2, 1, 0, 0)
                   for _ in range(count)]
     game.tick(0)
+
+
+def money_fighting(players=1, **settings):
+    game, group = fighting(players, **({"mentor_money_rate": 1, "mentor_torpedo_interval": 60,
+                                      "heart_spawn_interval": 300} | settings))
+    for player in group:
+        player.x = game.man_x + g.MENTOR_W / 2 - g.FLY_W // 2
+        player.y = game.man_y + g.MENTOR_H / 2 - g.FLY_H // 2
+    return game, group
+
+
+@pytest.mark.parametrize("rate", [.5, 1, 2, 10])
+def test_money_drains_half_a_heart_per_particle_at_configured_rate_for_each_player(rate):
+    game, group = money_fighting(2, mentor_money_rate=rate)
+    game.tick(1 / rate - 1e-6)
+    assert [p.hp for p in group] == [100, 100]
+    assert not game.snapshot()["mentor"]["money"]["particles"]
+    game.tick(1e-6)
+    assert [p.hp for p in group] == [99.5, 99.5]
+    money = game.snapshot()["mentor"]["money"]
+    assert money["active"] and money["rate"] == rate and money["radius"] == 30
+    assert len(money["particles"]) == 2
+    game.tick(0)
+    assert [p.hp for p in group] == [99.5, 99.5]
+    game.tick(2 / rate)
+    assert [p.hp for p in group] == [98.5, 98.5]
+
+
+@pytest.mark.parametrize("offset,expected", [((10, 0), 99.5), ((0, 5), 99.5),
+                                           ((10.001, 0), 100), ((0, 5.001), 100)])
+def test_money_radius_uses_screen_units_and_includes_its_boundary(offset, expected):
+    game, (player,) = money_fighting(mentor_money_radius=10)
+    player.x += offset[0]
+    player.y += offset[1]
+    game.tick(1)
+    assert player.hp == expected
+
+
+def test_money_exposure_sweeps_player_and_boss_paths_between_frames():
+    game, (player,) = money_fighting(mentor_money_radius=5, mentor_money_rate=10)
+    player.x += 10
+    game._drain_mentor_money(.2, {player.id: (player.x - 20, player.y)}, (game.man_x, game.man_y))
+    assert player.hp == 99.5
+    assert player.id not in game.mentor_money_charge  # Both endpoints are outside.
+    player.x -= 10
+    game._drain_mentor_money(.4, {}, (game.man_x - 20, game.man_y))
+    assert player.hp == 99
+
+
+def test_leaving_money_radius_resets_partial_charge_and_dash_prevents_damage():
+    game, (player,) = money_fighting(dash_distance=1)
+    game.tick(.6)
+    player.x += 100
+    game.tick(.2)
+    player.x -= 100
+    game.tick(.4)
+    assert player.hp == 100
+    assert game.dash(player.id)
+    game.tick(.5)
+    assert player.hp == 100 and not game.mentor_money_charge
+    game.tick(1 - 1e-6)
+    assert player.hp == 100
+    game.tick(1e-6)
+    assert player.hp == 99.5
+
+
+def test_money_skips_dead_disconnected_and_spectating_players_and_can_be_disabled():
+    game, group = money_fighting(4)
+    game._eliminate(group[1], "down")
+    game.disconnect(group[2].id)
+    spectator = game.add_player("Late")
+    game.tick(1)
+    assert [p.hp for p in group] == [99.5, 0, 0, 99.5]
+    assert not spectator.alive and len(game.mentor_money_particles) == 2
+    disabled, (player,) = money_fighting(mentor_money_rate=0)
+    disabled.tick(3)
+    assert player.hp == 100 and not disabled.snapshot()["mentor"]["money"]["active"]
+    assert not disabled.mentor_money_particles
+
+
+def test_money_stops_in_countdown_and_cutscenes_and_restart_clears_it():
+    game, (player,) = money_fighting()
+    game.tick(.4)
+    game.phase, game.timer = g.COUNTDOWN, 2
+    game.tick(1)
+    assert player.hp == 100 and game.mentor_money_charge[player.id] == pytest.approx(.4)
+    game.phase = g.PLAYING
+    game.tick(.6)
+    assert player.hp == 99.5 and game.mentor_money_particles
+    game._begin_scene("bruno_intro")
+    assert not game.mentor_money_charge and not game.mentor_money_particles
+    game.tick(.5)
+    assert player.hp == 99.5 and not game.snapshot()["mentor"]["money"]["active"]
+    game.phase, game.scene = g.PLAYING, ""
+    game.tick(.4)
+    assert player.hp == 99.5
+    game._eliminate(player, "down")
+    game.tick(0)
+    assert not game.mentor_money_charge and not game.mentor_money_particles
+    assert game.start(player.id)
+    assert player.hp == 100 and not game.mentor_money_charge
+
+
+def test_half_heart_damage_heals_caps_and_eliminates_at_exact_zero():
+    from pickups import HEART
+    game, (player,) = money_fighting(player_hp=3, mentor_money_rate=2)
+    game.tick(.5)
+    assert player.hp == 2.5 and game.snapshot()["players"][0]["hp"] == 2.5
+    assert HEART.collect(game, player) and player.hp == 3
+    game.tick(2.5)
+    assert player.hp == .5 and player.alive
+    game.tick(.5)
+    assert player.hp == 0 and not player.alive and game.phase == g.ROUND_OVER
+
+
+def test_money_particle_progress_expires_without_dealing_damage_again():
+    game, (player,) = money_fighting()
+    game.tick(1)
+    game.tick(.325)
+    money = game.snapshot()["mentor"]["money"]
+    assert len(money["particles"]) == 1
+    assert money["particles"][0]["progress"] == pytest.approx(.5)
+    game.tick(.326)
+    assert player.hp == 99.5 and not game.snapshot()["mentor"]["money"]["particles"]
 
 
 def test_mentor_health_scales_at_start_and_is_fixed_until_retry():
@@ -498,6 +623,9 @@ def test_mentor_attack_clocks_freeze_outside_playing(phase):
     {"mentor_beam_warning": 0}, {"mentor_beam_damage": .5}, {"mentor_torpedo_damage": -1},
     {"mentor_torpedo_interval": 0}, {"mentor_torpedo_speed": 201}, {"mentor_torpedo_speed": math.nan},
     {"mentor_torpedo_damage": True}, {"mentor_beam_duration": "5"},
+    {"mentor_money_radius": 0}, {"mentor_money_radius": 81}, {"mentor_money_radius": True},
+    {"mentor_money_rate": -1}, {"mentor_money_rate": 11}, {"mentor_money_rate": math.nan},
+    {"mentor_money_rate": "1"},
 ])
 def test_invalid_mentor_settings_are_atomic(values):
     game = g.Game()
@@ -513,9 +641,9 @@ def test_mentor_setting_endpoints_and_complete_payload_fit(high):
     host = game.add_player("Host")
     values = dict(zip(("mentor_hp", "mentor_beam_thickness", "mentor_beam_duration", "mentor_beam_cooldown",
                        "mentor_beam_warning", "mentor_beam_damage", "mentor_torpedo_interval",
-                       "mentor_torpedo_speed", "mentor_torpedo_damage"),
-                      (10000, 20, 30, 60, 10, 10000, 60, 200, 10000) if high else
-                      (1, 1, .1, 0, .1, 0, .1, 1, 0))) | {"boss_type": "mentor"}
+                       "mentor_torpedo_speed", "mentor_torpedo_damage", "mentor_money_radius", "mentor_money_rate"),
+                      (10000, 20, 30, 60, 10, 10000, 60, 200, 10000, 80, 10) if high else
+                      (1, 1, .1, 0, .1, 0, .1, 1, 0, 1, 0))) | {"boss_type": "mentor"}
     assert game.update_settings(host.id, values) is None
     assert asdict(game.settings) | values == asdict(game.settings)
     assert len(json.dumps({"t": "settings", "settings": asdict(game.settings)}, indent=1)) < MAX_MESSAGE_CHARS
@@ -528,13 +656,18 @@ def test_websocket_mentor_selection_syncs_only_in_own_room_and_host_controls_it(
         with client.websocket_connect(f"/ws/{code}") as ws:
             ws.send_json({"t": "join", "name": "Host"})
             welcome = ws.receive_json()
-            ws.send_json({"t": "settings", "settings": {"boss_type": "mentor", "mentor_hp": 17}})
+            ws.send_json({"t": "settings", "settings": {"boss_type": "mentor", "mentor_hp": 17,
+                                                         "mentor_money_radius": 42, "mentor_money_rate": 2.5}})
             for _ in range(100):
                 state = ws.receive_json()
                 if state.get("boss", {}).get("type") == "mentor":
                     break
             assert state["boss"]["hp"] == 17
+            assert state["settings"]["mentor_money_radius"] == 42
+            assert state["settings"]["mentor_money_rate"] == 2.5
             assert ROOMS[other].game.boss_type == "timur"
+            assert ROOMS[other].game.settings.mentor_money_radius == 30
+            assert ROOMS[other].game.settings.mentor_money_rate == 1
             game = ROOMS[code].game
             guest = game.add_player("Guest")
             assert game.update_settings(guest.id, {"boss_type": "timur"}) == "host_only"

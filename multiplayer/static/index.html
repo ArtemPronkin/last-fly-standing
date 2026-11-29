@@ -201,6 +201,8 @@ canvas { display: block; width: 100%; height: 100%; background: #07090a; cursor:
               <legend>IT MENTOR</legend>
               <div class="settings-grid">
                 <label for="settingMentorHp">MENTOR HP на игрока<input id="settingMentorHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingMentorMoneyRadius">💸 Радиус высасывания (ед.)<input id="settingMentorMoneyRadius" type="number" min="1" max="80" step="any" required></label>
+                <label for="settingMentorMoneyRate">💸 Скорость высасывания (💸/с на игрока)<input id="settingMentorMoneyRate" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingMentorBeamThickness">Толщина лучей (ед.)<input id="settingMentorBeamThickness" type="number" min="1" max="20" step="any" required></label>
                 <label for="settingMentorBeamWarning">Проекция лучей (с)<input id="settingMentorBeamWarning" type="number" min="0.1" max="10" step="any" required></label>
                 <label for="settingMentorBeamDuration">Длительность лучей (с)<input id="settingMentorBeamDuration" type="number" min="0.1" max="30" step="any" required></label>
@@ -468,6 +470,7 @@ const SETTING_FIELDS = {
   zhukov_question_speed: "settingZhukovQuestionSpeed", zhukov_question_damage: "settingZhukovQuestionDamage",
   zhukov_ricochet_multiplier: "settingZhukovRicochet", zhukov_keyboard_damage: "settingZhukovKeyboardDamage",
   boss_type: "settingBossType", wave_boss_hp_growth: "settingWaveHpGrowth", mentor_hp: "settingMentorHp",
+  mentor_money_radius: "settingMentorMoneyRadius", mentor_money_rate: "settingMentorMoneyRate",
   mentor_beam_thickness: "settingMentorBeamThickness", mentor_beam_warning: "settingMentorBeamWarning",
   mentor_beam_duration: "settingMentorBeamDuration", mentor_beam_cooldown: "settingMentorBeamCooldown",
   mentor_beam_damage: "settingMentorBeamDamage", mentor_torpedo_interval: "settingMentorTorpedoInterval",
@@ -931,7 +934,7 @@ $("copyBtn").addEventListener("click", async () => {
 });
 
 function healthText(player) {
-  return player.max_hp <= 10
+  return player.max_hp <= 10 && Number.isInteger(player.hp)
     ? "♥".repeat(player.hp) + "♡".repeat(player.max_hp - player.hp)
     : `♥ ${player.hp}/${player.max_hp}`;
 }
@@ -1006,6 +1009,7 @@ function updateUi() {
   if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 🛡️ ${config.shield_duration}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
+  if (config.boss_type === "mentor") $("settingsSummary").textContent += ` · 💸 Радиус ${config.mentor_money_radius} ед., ${config.mentor_money_rate} 💸/с на игрока, −½ сердца за 💸 (0 💸/с — выключено)`;
   if (showPanel) {
     const defeated = state.phase === "round_over";
     const over = defeated || state.phase === "match_over";
@@ -1198,6 +1202,25 @@ function drawMentorHazards(mentor, now) {
   }
   mentor.torpedoes.forEach(cells => cells.forEach(([x, y, glyph]) => put(glyph, x, y, "#fb923c")));
 }
+function drawMentorMoney(money) {
+  if (!money?.active) return;
+  const [cx, cy] = money.center;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx * cw, cy * ch, money.radius * cw, money.radius * ch / 2, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "#fbbf2409";
+  ctx.fill();
+  ctx.setLineDash([cw, cw]);
+  ctx.strokeStyle = "#a38a3b";
+  ctx.lineWidth = Math.max(1, cw * .16);
+  ctx.stroke();
+  ctx.restore();
+  for (const particle of money.particles) {
+    const t = particle.progress;
+    drawPickup({kind: "money", icon: "💸", x: particle.x + (cx - particle.x) * t,
+                y: particle.y + (cy - particle.y) * t});
+  }
+}
 function zhukovLines(boss, blush) {
   const art = [...ZHUKOV.body];
   if (blush) {
@@ -1251,6 +1274,7 @@ const BOSS_RENDERERS = {
     drawBruno(state.bruno);
   },
   mentor: (state, color, now) => {
+    drawMentorMoney(state.mentor.money);
     drawMentor(state.boss, color);
     drawMentorHazards(state.mentor, now);
   },

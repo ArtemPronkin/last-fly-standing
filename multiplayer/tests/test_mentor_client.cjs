@@ -61,5 +61,37 @@ test("settings form sends the boss selector as a string and numeric settings as 
   assert.equal(messages[0].settings.boss_type, "mentor");
   assert.equal(messages[0].settings.mentor_beam_thickness, 3);
   assert.equal(messages[0].settings.mentor_torpedo_damage, 3);
+  assert.equal(messages[0].settings.mentor_money_radius, 3);
+  assert.equal(messages[0].settings.mentor_money_rate, 3);
   for (const id of Object.values(fields)) assert.ok(html.includes(`id="${id}"`));
+});
+
+test("money aura matches screen-unit radius and each particle flies towards mentor", () => {
+  const calls = [], particles = [];
+  const ctx = Object.fromEntries(["save", "beginPath", "ellipse", "fill", "setLineDash", "stroke", "restore"]
+    .map(method => [method, (...args) => calls.push([method, ...args])]));
+  const draw = vm.runInNewContext(html.slice(html.indexOf("function drawMentorMoney("),
+    html.indexOf("function zhukovLines(")) + ";drawMentorMoney", {
+    ctx, cw: 2, ch: 4, drawPickup: item => particles.push(item),
+  });
+  draw({active: false});
+  assert.equal(calls.length, 0);
+  draw({active: true, center: [50, 30], radius: 10, particles: [
+    {x: 30, y: 20, progress: 0}, {x: 30, y: 20, progress: .5},
+  ]});
+  assert.deepEqual(calls.find(([method]) => method === "ellipse").slice(1, 5), [100, 120, 20, 20]);
+  assert.equal(particles.length, 2);
+  assert.equal(particles[0].icon, "💸");
+  assert.equal(particles[0].x, 30);
+  assert.equal(particles[1].x, 40);
+  assert.equal(particles[1].y, 25);
+});
+
+test("health labels preserve half hearts in HUD and on canvas without rounding", () => {
+  const healthText = vm.runInNewContext(html.slice(html.indexOf("function healthText("),
+    html.indexOf("function updateUi(")) + ";healthText");
+  assert.equal(healthText({hp: 3, max_hp: 3}), "♥♥♥");
+  assert.equal(healthText({hp: 2.5, max_hp: 3}), "♥ 2.5/3");
+  assert.equal(healthText({hp: .5, max_hp: 3}), "♥ 0.5/3");
+  assert.equal(healthText({hp: 0, max_hp: 3}), "♡♡♡");
 });
