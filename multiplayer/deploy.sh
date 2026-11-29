@@ -17,7 +17,7 @@ case "$PROFILE" in shortlived|classic|tlsserver) ;; *) echo "ACME_PROFILE must b
 case "$SITE" in *:*) URL_HOST="[$SITE]" ;; *) URL_HOST="$SITE" ;; esac
 
 cd "$(dirname "$0")"
-COPYFILE_DISABLE=1 tar -czf - Dockerfile .dockerignore compose.yaml Caddyfile requirements.txt app.py game.py pickups.py encounters.py music.py zhukov.py java-core-questions.txt static |
+COPYFILE_DISABLE=1 tar -czf - Dockerfile .dockerignore compose.yaml Caddyfile requirements.txt app.py game.py fly_classes.py pickups.py encounters.py music.py zhukov.py java-core-questions.txt static |
   ssh "$HOST" 'mkdir -p ~/last-fly-standing ~/music && tar -xzf - -C ~/last-fly-standing'
 
 ssh "$HOST" "cd ~/last-fly-standing

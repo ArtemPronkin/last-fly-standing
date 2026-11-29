@@ -5,18 +5,40 @@ import math
 from dataclasses import dataclass, field
 
 PICKUP_RADIUS = 2.0
-SHIELD_RADIUS = 11.0  # Screen units; one row is two columns high.
 PICKUP_LIFETIME = 30.0
 MAX_PICKUPS = 64
 FIRE_LEASE = .25
 BEAM_WEAPONS = ("eye_laser", "lightning", "cryo")
 WEAPON_UPGRADES = (*BEAM_WEAPONS, "fire")
 
+# Source-specific growth; bases remain first-wave settings, never previous-wave totals.
+WAVE_VALUE_MULTIPLIERS = {
+    "eye_laser_dps": "eye_laser_damage_wave_multiplier",
+    "fire_damage": "fire_damage_wave_multiplier",
+    "burn_dps": "burn_damage_wave_multiplier",
+    "lightning_dps": "lightning_damage_wave_multiplier",
+    "lightning_chain_damage": "lightning_chain_damage_wave_multiplier",
+    "cryo_dps": "cryo_damage_wave_multiplier",
+    "nuke_damage_percent": "nuke_damage_wave_multiplier",
+    "heart_heal": "heart_heal_wave_multiplier",
+    "healing_cloud_regen": "healing_cloud_heal_wave_multiplier",
+    "revive_hp": "revive_heal_wave_multiplier",
+    "arrow_damage": "arrow_damage_wave_multiplier",
+    "tongue_damage": "tongue_damage_wave_multiplier",
+    "mouth_damage": "mouth_damage_wave_multiplier",
+    "laser_damage": "laser_damage_wave_multiplier",
+    "turnstile_damage": "turnstile_damage_wave_multiplier",
+    "mentor_beam_damage": "mentor_beam_damage_wave_multiplier",
+    "mentor_torpedo_damage": "mentor_torpedo_damage_wave_multiplier",
+    "mentor_money_damage": "mentor_money_damage_wave_multiplier",
+    "zhukov_book_damage": "zhukov_book_damage_wave_multiplier",
+    "zhukov_question_damage": "zhukov_question_damage_wave_multiplier",
+    "zhukov_keyboard_damage": "zhukov_keyboard_damage_wave_multiplier",
+}
+
 # Shared numeric limits; RoomSettings owns defaults, the client exposes every field.
 UPGRADE_LIMITS = {
-    "shield_radius": (1, 80),
     "heart_lifetime": (.1, 300),
-    "swarm_duration": (.1, 120), "swarm_damage_multiplier": (0, 10),
     "fire_duration": (.1, 120), "fire_damage": (0, 10000),
     "burn_dps": (0, 10000), "burn_duration": (.1, 60),
     "lightning_duration": (.1, 120), "lightning_dps": (0, 10000),
@@ -77,14 +99,10 @@ class Upgrade:
 
 class Heart(Upgrade):
     def collect(self, game, player):
-        if player.hp >= player.max_hp:
+        if player.hp >= player.max_hp or game.wave_value(1, "heart_heal") <= 0:
             return False
-        player.hp = min(player.max_hp, player.hp + 1)
+        player.hp = min(player.max_hp, round(player.hp + game.wave_value(1, "heart_heal"), 6))
         return True
-
-
-class Shield(Upgrade):
-    pass
 
 
 class BeamWeapon(Upgrade):
@@ -118,7 +136,7 @@ class BeamWeapon(Upgrade):
             damage = math.floor(credit + 1e-9)
             effect.credit[target] = max(0.0, credit - damage)
             if damage:
-                game._damage_boss(target, damage, player.id)
+                game._damage_boss(target, game.wave_value(damage, self.dps_setting), player.id)
                 game._resolve_round()
                 if game.phase != "playing":
                     return
@@ -170,15 +188,15 @@ class Revive(Upgrade):
         return [p for p in game.players.values() if p.connected and p.participated and not p.alive]
 
     def available(self, game):
-        return bool(self.candidates(game))
+        return bool(self.candidates(game)) and game.scaled_setting("revive_hp") > 0
 
     def collect(self, game, player):
         candidates = self.candidates(game)
-        if not candidates:
+        if not candidates or game.scaled_setting("revive_hp") <= 0:
             return False
         ally = game.rng.choice(candidates)
         ally.x, ally.y = player.x, player.y
-        ally.hp = min(ally.max_hp, game.settings.revive_hp)
+        ally.hp = min(ally.max_hp, game.scaled_setting("revive_hp"))
         ally.alive = True
         ally.in_mouth = False
         ally.dx = ally.dy = 0
@@ -187,6 +205,11 @@ class Revive(Upgrade):
         ally.fire_until = 0.0
         ally.next_attack_at = game.elapsed
         ally.stamina = ally.max_stamina
+        # Revival keeps ability cooldowns, but cannot retain active class effects.
+        ally.skills.brood = 1
+        ally.skills.brood_at = game.elapsed + 3
+        ally.skills.chitin = False
+        ally.skills.chitin_at = game.elapsed + 10
         return True
 
 
@@ -199,7 +222,8 @@ class Nuke(Upgrade):
         target, (bx, by, maximum) = min(targets.items(), key=lambda item:
             math.hypot(item[1][0] - x, (item[1][1] - y) * 2))
         game.pickups.explosions.append({"x": bx, "y": by, "until": game.elapsed + .8})
-        game._damage_boss(target, math.ceil(maximum * game.settings.nuke_damage_percent / 100), player.id)
+        damage = game.wave_value(math.ceil(maximum * game.settings.nuke_damage_percent / 100), "nuke_damage_percent")
+        game._damage_boss(target, damage, player.id)
         game._resolve_round()
         return True
 
@@ -207,10 +231,8 @@ class Nuke(Upgrade):
 HEART = Heart("Сердечко", "❤️")
 # Add an Upgrade subclass here; spawning, refresh, HUD and snapshots use this registry.
 UPGRADES = {
-    "shield": Shield("Щит", "🛡️", "shield_duration", ("timur", "zhukov")),
     "eye_laser": EyeLasers("Лазеры из глаз", "👁️", "eye_laser_duration", weapon=True),
     "nuke": Nuke("Ядерка", "💣"),
-    "swarm": Upgrade("Рой", "🦟", "swarm_duration"),
     "fire": Upgrade("Поджигатель", "🔥", "fire_duration", weapon=True),
     "lightning": Lightning("Цепная молния", "⚡", "lightning_duration", weapon=True),
     "healing_cloud": Upgrade("Лечебное облако", "💚", "healing_cloud_duration"),
@@ -320,7 +342,7 @@ class PickupSystem:
             damage = math.floor(burn.credit + 1e-9)
             burn.credit = max(0, burn.credit - damage)
             if damage:
-                game._damage_boss(target, damage, burn.owner_id)
+                game._damage_boss(target, game.wave_value(damage, "burn_dps"), burn.owner_id)
                 game._resolve_round()
                 if game.phase != "playing":
                     return
@@ -351,7 +373,7 @@ class PickupSystem:
             credit = self.heal_credit.get(player.id, 0.0) + exposure * game.settings.healing_cloud_regen
             pulses = math.floor((credit + 1e-9) * 2)
             if pulses:
-                player.hp = min(player.max_hp, player.hp + pulses * .5)
+                player.hp = min(player.max_hp, round(player.hp + game.wave_value(pulses * .5, "healing_cloud_regen"), 6))
             self.heal_credit[player.id] = max(0.0, credit - pulses * .5)
 
     def snapshot(self, now=0.0):

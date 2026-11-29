@@ -86,32 +86,10 @@ def test_spawn_cadence_lifetime_and_no_progress_in_cutscenes():
     assert item not in game.pickups.items
 
 
-def test_shield_blocks_fast_arrows_for_other_players_and_respects_expiration():
-    game, player = fighting(shield_duration=.1)
-    grant(game, player, "shield")
-    arrow = g.Arrow(player.x - 20, player.y + 2, speed=1500, dx=1, dy=0)
-    game.arrows.append(arrow)
-    game.tick(g.TICK)
-    assert player.hp == player.max_hp and arrow not in game.arrows
-    game.tick(.1)
-    game.arrows.append(g.Arrow(player.x - 20, player.y + 2, speed=1500, dx=1, dy=0))
-    game.tick(g.TICK)
-    assert player.hp == player.max_hp - 1
-
-
-@pytest.mark.parametrize("reflected", [False, True])
-def test_shield_destroys_zhukov_questions_before_damage(reflected):
-    game, player = fighting("zhukov")
-    grant(game, player, "shield")
-    question = TheoryQuestion("JAVA", player.x - 20, player.y + 2, 1500, 0, 30, reflected=reflected)
-    result, _ = game._sweep_zhukov_projectile(question, g.TICK, {})
-    assert result == "consumed" and player.hp == player.max_hp
-
-
-def test_shield_not_in_mentor_drop_pool_and_registry_can_be_extended(monkeypatch):
+def test_removed_class_items_never_drop_and_registry_can_be_extended(monkeypatch):
     game, player = fighting("mentor", upgrade_spawn_min=.1, upgrade_spawn_max=.1)
     monkeypatch.setitem(UPGRADES, "test_upgrade", Upgrade("Test", "⭐"))
-    assert not UPGRADES["shield"].available(game)
+    assert "shield" not in UPGRADES and "swarm" not in UPGRADES
     kinds = set()
     for _ in range(100):
         game.pickups.upgrade_timer = 0
@@ -243,7 +221,7 @@ def test_multiple_nukes_stop_after_first_cutscene(boss, scene):
 
 def test_wave_and_retry_clear_drops_buffs_and_fire_intent():
     game, player = fighting("mentor")
-    grant(game, player, "shield")
+    grant(game, player, "coffee")
     drop(game, player, "heart", 80, 50)
     player.fire_until = 100
     game._end_defeat()
