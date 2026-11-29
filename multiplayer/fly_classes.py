@@ -76,7 +76,7 @@ def class_catalog(s):
             f"На {s.armored_rally_duration:g} с даёт себе и союзникам в радиусе {s.armored_rally_radius:g} защиту от одного попадания, включая лучи. Защиты не складываются. Перезарядка {s.armored_rally_cooldown:g} с.",
         ],
         "queen": [
-            f"Спутников в начале: {s.queen_brood_initial}. Каждые {s.queen_brood_growth_interval:g} с без урона +1, максимум {s.queen_brood_max}. При получении урона теряет ХП; потеря спутников: {s.queen_brood_loss}. Спутники повторяют обычные выстрелы с уроном {s.queen_brood_damage:g}.",
+            f"Спутников в начале: {s.queen_brood_initial}. Каждые {s.queen_brood_growth_interval:g} с без урона +1, максимум {s.queen_brood_max}. При получении урона теряет ХП; потеря спутников: {s.queen_brood_loss}. Спутники копируют оружие и модификаторы атаки с коэффициентом урона {s.queen_brood_damage:g}.",
             f"{s.queen_focus_duration:g} с: атакующая формация к курсору, урон спутников ×{s.queen_focus_damage_multiplier:g}. Перезарядка {s.queen_focus_cooldown:g} с.",
             f"Спутники не стреляют и перехватывают снаряды в радиусе {s.queen_swarm_radius:g}. Заряды: {s.queen_swarm_charges_per_companion} × число спутников при применении. Длится до {s.queen_swarm_duration:g} с или до исчерпания зарядов. Перезарядка {s.queen_swarm_cooldown:g} с.",
         ],
@@ -113,9 +113,10 @@ class ClassState:
 
 
 class FlyClassRules:
-    def _new_class_state(self, at=0.0):
-        return ClassState(brood=self.settings.queen_brood_initial,
-                          brood_at=at + self.settings.queen_brood_growth_interval)
+    def _new_class_state(self, at=0.0, player=None):
+        settings = self._player_settings(player) if player is not None else self.settings
+        return ClassState(brood=settings.queen_brood_initial,
+                          brood_at=at + settings.queen_brood_growth_interval)
 
     def select_class(self, pid, class_id):
         p = self.players.get(pid)
@@ -157,39 +158,41 @@ class FlyClassRules:
                 return False
             self.class_aim(pid, x, y)  # A cursor on the fly keeps its previous facing.
         prefix = SKILL_SETTINGS[p.class_id][key]
-        setattr(s, key + "_ready", self.elapsed + getattr(self.settings, prefix + "_cooldown"))
-        setattr(s, key + "_until", self.elapsed + getattr(self.settings, prefix + "_duration"))
+        setattr(s, key + "_ready", self.elapsed + getattr(self._player_settings(p), prefix + "_cooldown"))
+        setattr(s, key + "_until", self.elapsed + getattr(self._player_settings(p), prefix + "_duration"))
         if p.class_id == "ace" and key == "e":
-            s.overload_cap = self.elapsed + self.settings.ace_overload_max_duration
+            s.overload_cap = self.elapsed + self._player_settings(p).ace_overload_max_duration
             p.next_attack_at = min(p.next_attack_at, self.elapsed + self._class_attack_cooldown(p))
         elif p.class_id == "armored" and key == "e":
             for ally in self.alive():
-                if ally.connected and math.hypot(ally.center[0] - p.center[0], (ally.center[1] - p.center[1]) * 2) <= self.settings.armored_rally_radius:
+                if ally.connected and math.hypot(ally.center[0] - p.center[0], (ally.center[1] - p.center[1]) * 2) <= self._player_settings(p).armored_rally_radius:
                     ally.skills.guard_until = max(ally.skills.guard_until, s.e_until)
         elif p.class_id == "queen" and key == "e":
-            s.charges = self.settings.queen_swarm_charges_per_companion * s.brood
+            s.charges = self._player_settings(p).queen_swarm_charges_per_companion * s.brood
         return True
 
     def _class_attack_cooldown(self, p):
         speed = 1
         if p.class_id == "ace":
             if p.skills.e_until > self.elapsed + 1e-9:
-                speed = self.settings.ace_overload_attack_multiplier
+                speed = self._player_settings(p).ace_overload_attack_multiplier
             if p.skills.haste_until > self.elapsed + 1e-9:
-                speed = max(speed, 1 + self.settings.ace_run_attack_bonus / 100)
-        return self.settings.attack_cooldown / speed
+                speed = max(speed, 1 + self._player_settings(p).ace_run_attack_bonus / 100)
+        if self._has_effect(p, "last_chance") and p.hp <= 1:
+            speed *= self._player_settings(p).last_chance_attack_multiplier
+        return 1 / (self._player_settings(p).attack_rate * speed)
 
     def _finish_class_dash(self, p):
         if self.phase == "playing" and p.alive and p.connected and p.class_id == "ace":
-            p.skills.haste_until = self.elapsed + self.settings.ace_run_duration
+            p.skills.haste_until = self.elapsed + self._player_settings(p).ace_run_duration
             p.next_attack_at = min(p.next_attack_at, self.elapsed + self._class_attack_cooldown(p))
 
     def _class_speed(self, p, at=None):
         at = self.elapsed if at is None else at
-        return self.settings.player_speed * (self.settings.ace_boost_speed_multiplier if p.class_id == "ace" and p.skills.q_until > max(0, at) + 1e-9 else 1)
+        return self._player_settings(p).player_speed * (self._player_settings(p).ace_boost_speed_multiplier if p.class_id == "ace" and p.skills.q_until > max(0, at) + 1e-9 else 1)
 
     def _class_dash_cost(self, p):
-        return self.settings.dash_cost * (self.settings.ace_boost_dash_cost_multiplier if p.class_id == "ace" and p.skills.q_until > self.elapsed + 1e-9 else 1)
+        return self._player_settings(p).dash_cost * (self._player_settings(p).ace_boost_dash_cost_multiplier if p.class_id == "ace" and p.skills.q_until > self.elapsed + 1e-9 else 1)
 
     def _queen_defending(self, p, at=None):
         return (p.class_id == "queen" and p.skills.charges > 0 and
@@ -218,9 +221,9 @@ class FlyClassRules:
         x, y = position if position is not None else (p.x, p.y)
         angle = math.atan2(p.skills.facing[1], p.skills.facing[0])
         # Rasterize exactly the cells rendered by the client, one row = two columns.
-        span = math.radians(self.settings.armored_barrier_angle)
-        radius = self.settings.armored_barrier_radius
-        steps = max(1, math.ceil(self.settings.armored_barrier_angle / 5 * radius / 10))
+        span = math.radians(self._player_settings(p).armored_barrier_angle)
+        radius = self._player_settings(p).armored_barrier_radius
+        steps = max(1, math.ceil(self._player_settings(p).armored_barrier_angle / 5 * radius / 10))
         return {(math.floor(x + 3 + math.cos(angle - span / 2 + i * span / steps) * radius),
                  math.floor(y + 2 + math.sin(angle - span / 2 + i * span / steps) * radius / 2))
                 for i in range(steps + 1)}
@@ -242,7 +245,7 @@ class FlyClassRules:
                     return True
             if projectile and self._queen_defending(p, at):
                 cx, cy = position[0] + 3, position[1] + 2
-                if any(math.hypot(c + .5 - cx, (r + .5 - cy) * 2) <= self.settings.queen_swarm_radius for c, r in cells):
+                if any(math.hypot(c + .5 - cx, (r + .5 - cy) * 2) <= self._player_settings(p).queen_swarm_radius for c, r in cells):
                     p.skills.charges -= 1
                     if p.skills.charges == 0:
                         p.skills.e_until = self.elapsed
@@ -255,9 +258,9 @@ class FlyClassRules:
             if p.class_id == "armored" and not s.chitin and self.elapsed + 1e-9 >= s.chitin_at:
                 s.chitin = True
             if p.class_id == "queen" and self.elapsed + 1e-9 >= s.brood_at:
-                interval = self.settings.queen_brood_growth_interval
+                interval = self._player_settings(p).queen_brood_growth_interval
                 count = 1 + math.floor(max(0, self.elapsed - s.brood_at) / interval)
-                s.brood = min(self.settings.queen_brood_max, s.brood + count)
+                s.brood = min(self._player_settings(p).queen_brood_max, s.brood + count)
                 s.brood_at += count * interval
 
     def _class_absorbs(self, p):
@@ -268,7 +271,7 @@ class FlyClassRules:
             s.chitin = False
         else:
             return False
-        s.chitin_at = self.elapsed + self.settings.armored_chitin_regen
+        s.chitin_at = self.elapsed + self._player_settings(p).armored_chitin_regen
         return True
 
     def _class_snapshot(self, p):
@@ -276,11 +279,11 @@ class FlyClassRules:
         remaining = lambda until: round(max(0, until - self.elapsed), 3)
         usable = self.phase in ("playing", "cutscene") and p.alive and p.connected
         if p.class_id == "ace":
-            passive = f"+{self.settings.ace_run_attack_bonus:g}% · {remaining(s.haste_until):g}с" if s.haste_until > self.elapsed else "После дэша"
+            passive = f"+{self._player_settings(p).ace_run_attack_bonus:g}% · {remaining(s.haste_until):g}с" if s.haste_until > self.elapsed else "После дэша"
         elif p.class_id == "armored":
             passive = "Готов" if s.chitin else f"{remaining(s.chitin_at):g}с"
         else:
-            passive = f"{s.brood} / {self.settings.queen_brood_max}"
+            passive = f"{s.brood} / {self._player_settings(p).queen_brood_max}"
         return {"passive": passive, "q_cooldown": remaining(s.q_ready), "e_cooldown": remaining(s.e_ready),
                 "q_remaining": remaining(s.q_until) if usable else 0,
                 "e_remaining": remaining(s.e_until) if usable else 0,

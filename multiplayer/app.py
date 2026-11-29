@@ -252,6 +252,9 @@ async def play(ws: WebSocket, code: str) -> None:
                 await ws.send_text(json.dumps({"t": "class_result", "ok": error is None, "reason": error}))
             elif kind == "skill":
                 game.use_skill(player.id, message.get("key"), message.get("x"), message.get("y"))
+            elif kind == "choose_reward":
+                error = game.choose_reward(player.id, message.get("wave"), message.get("rarity"), message.get("card_id"))
+                await ws.send_text(json.dumps({"t": "reward_result", "ok": error is None, "reason": error}))
             elif kind == "aim":
                 game.class_aim(player.id, message.get("x"), message.get("y"))
             elif kind == "settings":

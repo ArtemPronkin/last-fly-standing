@@ -2,6 +2,7 @@
 !app.py
 !game.py
 !fly_classes.py
+!progression.py
 !pickups.py
 !encounters.py
 !zhukov.py

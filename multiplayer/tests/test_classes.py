@@ -395,11 +395,13 @@ def test_queen_parallel_owned_normal_shots_formation_and_pickup_weapons():
     game.balls.clear()
     p.next_attack_at = 0
     p.effects["fire"] = Effect(game.elapsed + 10)
-    assert game.attack(p.id, 100, 42) and len(game.balls) == 1
+    assert game.attack(p.id, 100, 42) and len(game.balls) == 4
+    assert all(b.kind == "fire" for b in game.balls)
+    game.balls.clear()
     p.effects.clear()
     p.next_attack_at = 0
     game.use_skill(p.id, "e")
-    assert game.attack(p.id, 100, 42) and len(game.balls) == 2
+    assert game.attack(p.id, 100, 42) and len(game.balls) == 1
 
 
 def test_queen_defense_counts_whole_projectiles_and_ends_on_charges_or_thirty_seconds():

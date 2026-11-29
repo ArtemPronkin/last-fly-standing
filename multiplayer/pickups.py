@@ -38,6 +38,15 @@ WAVE_VALUE_MULTIPLIERS = {
 
 # Shared numeric limits; RoomSettings owns defaults, the client exposes every field.
 UPGRADE_LIMITS = {
+    "weak_spot_duration": (.1, 120), "weak_spot_mark_duration": (.1, 60),
+    "weak_spot_bonus": (0, 500), "ghost_duration": (.1, 120),
+    "decoy_duration": (.1, 120), "decoy_blast_radius": (1, 100),
+    "last_chance_duration": (.1, 120), "last_chance_damage_multiplier": (1, 20),
+    "last_chance_attack_multiplier": (1, 10),
+    "mutation_duration": (.1, 120), "mutation_angle": (1, 85),
+    "mutation_damage_multiplier": (0, 5),
+    "rewind_duration": (.1, 300), "rewind_seconds": (.1, 10),
+    "rewind_grace": (.1, 5),
     "heart_lifetime": (.1, 300),
     "fire_duration": (.1, 120), "fire_damage": (0, 10000),
     "burn_dps": (0, 10000), "burn_duration": (.1, 60),
@@ -66,6 +75,26 @@ class Burn:
     expires_at: float
     owner_id: int
     credit: float = 0.0
+    multiplier: float = 1.0
+
+
+@dataclass
+class Decoy:
+    id: int
+    owner_id: int
+    x: float
+    y: float
+    expires_at: float
+    color: int
+    name: str = "Приманка"
+    alive: bool = True
+    connected: bool = True
+    stunned_until: float = 0
+    dash_remaining: float = 0
+
+    @property
+    def center(self):
+        return int(self.x) + 3, int(self.y) + 2
 
 
 @dataclass
@@ -126,6 +155,7 @@ class BeamWeapon(Upgrade):
         travel = math.hypot(player.x - previous[0], (player.y - previous[1]) * 2)
         travel += max(math.hypot(x - old_bosses[key][0], (y - old_bosses[key][1]) * 2)
                       for key, (x, y) in bosses.items())
+        travel += dt * 20 if player.class_id == "queen" else 0
         travel += max((math.hypot(x - ox, (y - oy) * 2)
                        for (ox, oy), (x, y) in zip(old_obstacles, obstacles)), default=0.0)
         samples = max(1, math.ceil(travel * 2))
@@ -139,7 +169,7 @@ class BeamWeapon(Upgrade):
                          for key, (x, y) in bosses.items()}
             obstacle_positions = [(ox + (x - ox) * t, oy + (y - oy) * t)
                                   for (ox, oy), (x, y) in zip(old_obstacles, obstacles)]
-            for rays, multiplier in game._weapon_ray_groups(player, position, positions, game.elapsed - dt,
+            for rays, multiplier in game._weapon_ray_groups(player, position, positions, game.elapsed - dt + dt * t,
                                                             obstacle_positions):
                 targets = dict.fromkeys(target for _, _, target in rays if target)
                 for target in targets:
@@ -148,17 +178,22 @@ class BeamWeapon(Upgrade):
             credit = effect.credit.get(target, 0.0) + getattr(game.settings, self.dps_setting) * duration
             damage = math.floor(credit + 1e-9)
             effect.credit[target] = max(0.0, credit - damage)
+            if target in game._vulnerable_bosses():
+                game._mark_boss(player, target)
             if damage:
                 game._damage_boss(target, game.wave_value(damage, self.dps_setting), player.id)
                 game._resolve_round()
                 if game.phase != "playing":
                     return
             if target in game._vulnerable_bosses():
-                self.on_contact(game, player, effect, target, dt)
+                self.on_contact(game, player, effect, target, dt, duration / dt if dt else 0)
+                if game.phase != "playing":
+                    return
+                game._mutate_beam(player, effect, target)
                 if game.phase != "playing":
                     return
 
-    def on_contact(self, game, player, effect, target, dt):
+    def on_contact(self, game, player, effect, target, dt, multiplier=1):
         pass
 
 
@@ -169,17 +204,17 @@ class EyeLasers(BeamWeapon):
 class Lightning(BeamWeapon):
     dps_setting = "lightning_dps"
 
-    def on_contact(self, game, player, effect, target, dt):
+    def on_contact(self, game, player, effect, target, dt, multiplier=1):
         if game.elapsed + 1e-9 < effect.credit.get("next_arc", 0):
             return
         effect.credit["next_arc"] = game.elapsed + game.settings.lightning_chain_interval
-        game._chain_lightning(player, target)
+        game._chain_lightning(player, target, multiplier)
 
 
 class Cryolator(BeamWeapon):
     dps_setting = "cryo_dps"
 
-    def on_contact(self, game, player, effect, target, dt):
+    def on_contact(self, game, player, effect, target, dt, multiplier=1):
         game.pickups.frozen[target] = game.elapsed + game.settings.cryo_slow_duration
 
 
@@ -220,9 +255,9 @@ class Revive(Upgrade):
         ally.stamina = ally.max_stamina
         # Revival keeps ability cooldowns, but cannot retain active class effects.
         ally.skills.brood = game.settings.queen_brood_initial
-        ally.skills.brood_at = game.elapsed + game.settings.queen_brood_growth_interval
+        ally.skills.brood_at = game.elapsed + game._player_settings(ally).queen_brood_growth_interval
         ally.skills.chitin = False
-        ally.skills.chitin_at = game.elapsed + game.settings.armored_chitin_regen
+        ally.skills.chitin_at = game.elapsed + game._player_settings(ally).armored_chitin_regen
         return True
 
 
@@ -241,9 +276,31 @@ class Nuke(Upgrade):
         return True
 
 
+class DecoyUpgrade(Upgrade):
+    def collect(self, game, player):
+        # Refresh replaces the owner's old lure without an early explosion.
+        game.pickups.decoys = [d for d in game.pickups.decoys if d.owner_id != player.id]
+        game.pickups.decoys.append(Decoy(-game.pickups.next_id, player.id, player.x, player.y,
+                                        game.elapsed + game.settings.decoy_duration, player.color))
+        game.pickups.next_id += 1
+        return True
+
+
+class Rewind(Upgrade):
+    def collect(self, game, player):
+        player.rewind_history = [(game.elapsed, player.x, player.y, player.hp)]
+        return True
+
+
 HEART = Heart("Сердечко", "❤️")
 # Add an Upgrade subclass here; spawning, refresh, HUD and snapshots use this registry.
 UPGRADES = {
+    "weak_spot": Upgrade("Уязвимое место", "🎯", "weak_spot_duration"),
+    "ghost": Upgrade("Призрачная муха", "👻", "ghost_duration"),
+    "decoy": DecoyUpgrade("Приманка", "🎭", "decoy_duration"),
+    "last_chance": Upgrade("Последний шанс", "🥊", "last_chance_duration"),
+    "mutation": Upgrade("Мутация", "🧬", "mutation_duration"),
+    "rewind": Rewind("Перемотка", "📼", "rewind_duration"),
     "eye_laser": EyeLasers("Лазеры из глаз", "👁️", "eye_laser_duration", weapon=True),
     "nuke": Nuke("Ядерка", "💣"),
     "umbrella": Umbrella("Зонтик", "☂️", duration=15.0),
@@ -264,6 +321,10 @@ class PickupSystem:
         self.arcs: list[dict] = []
         self.burns: dict[str, Burn] = {}
         self.frozen: dict[str, float] = {}
+        self.marks: dict[str, float] = {}
+        self.decoys: list[Decoy] = []
+        self.rewind_trails: list[dict] = []
+        self.decoy_blasts: list[dict] = []
         self.slow_until = 0.0
         self.heal_credit: dict[int, float] = {}
         self.next_id = 1
@@ -284,6 +345,17 @@ class PickupSystem:
                 return
 
     def tick(self, game, dt, previous):
+        self.marks = {target: until for target, until in self.marks.items()
+                      if until > game.elapsed + 1e-9 and target in game._vulnerable_bosses()}
+        self.rewind_trails = [trail for trail in self.rewind_trails if trail["until"] > game.elapsed]
+        self.decoy_blasts = [blast for blast in self.decoy_blasts if blast["until"] > game.elapsed]
+        for decoy in list(self.decoys):
+            owner = game.players.get(decoy.owner_id)
+            if not owner or not owner.alive or not owner.connected:
+                self.decoys.remove(decoy)
+            elif decoy.expires_at <= game.elapsed + 1e-9:
+                game._explode_decoy(decoy)
+                self.decoys.remove(decoy)
         self.frozen = {target: until for target, until in self.frozen.items() if until > game.elapsed + 1e-9}
         self.items = [item for item in self.items if item.expires_at > game.elapsed + 1e-9 and
                       (item.kind != "revive" or UPGRADES["revive"].available(game))]
@@ -341,12 +413,12 @@ class PickupSystem:
                     return
                 break
 
-    def ignite(self, game, target, owner_id):
+    def ignite(self, game, target, owner_id, multiplier=1.0):
         if target not in game._vulnerable_bosses():
             return
         previous = self.burns.get(target)
         self.burns[target] = Burn(previous.started_at if previous else game.elapsed, game.elapsed + game.settings.burn_duration,
-                                  owner_id, previous.credit if previous else 0.0)
+                                  owner_id, previous.credit if previous else 0.0, multiplier)
 
     def _tick_burns(self, game, dt):
         for target, burn in list(self.burns.items()):
@@ -354,7 +426,7 @@ class PickupSystem:
                 self.burns.pop(target, None)
                 continue
             active_dt = max(0.0, min(game.elapsed, burn.expires_at) - max(game.elapsed - dt, burn.started_at))
-            burn.credit += game.settings.burn_dps * active_dt
+            burn.credit += game.settings.burn_dps * active_dt * burn.multiplier
             damage = math.floor(burn.credit + 1e-9)
             burn.credit = max(0, burn.credit - damage)
             if damage:
