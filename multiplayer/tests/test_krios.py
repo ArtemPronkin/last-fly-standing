@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 import game as g
 from app import MAX_MESSAGE_CHARS, ROOMS, app
 from krios import (KRIOS_NAME, KRIOS_PHASES, KRIOS_SWORD_LABEL, KriosDrone, KriosText,
-                   KriosGuitar, LINKEDIN_SUBSCRIPTIONS, SWORD_MODES, KRIOS_PRESETS,
+                   KriosGuitar, KriosGift, LINKEDIN_SUBSCRIPTIONS, SWORD_MODES, KRIOS_PRESETS,
                    phase_for_health, JAVA_ADVICE, DEV_QUOTES, TBILISI_PRICES,
                    GEORGIAN_PHRASES, VIM_SHORTCUTS, GO_ADVICE, ARABIC_PHRASES)
 
@@ -261,6 +261,109 @@ def test_phase_one_guitar_swing_hits_each_player_once():
     assert player.hp == 9
 
 
+def test_phase_one_draft_notice_heals_krios_above_max():
+    game, _ = fighting()
+    game.krios_phase = 1
+    game.boss_hp = game.boss_max_hp
+    game.krios_gift_timer = 0
+    game.tick(.02)
+    assert game.krios_gifts and game.krios_gifts[0].kind == "draft"
+    gift = game.krios_gifts[0]
+    gift.x = game.man_x + g.KRIOS_W / 2
+    gift.y = game.man_y + g.KRIOS_H / 2
+    game.tick(.02)
+    assert not game.krios_gifts
+    assert game.boss_hp > game.boss_max_hp
+    assert game.snapshot()["krios"]["flash"]["kind"] == "heal"
+
+
+def test_phase_three_job_offer_heals_krios():
+    game, _ = fighting()
+    game.krios_phase = 3
+    game.boss_hp -= 10
+    hp = game.boss_hp
+    game.krios_gift_timer = 0
+    game.tick(.02)
+    assert game.krios_gifts and game.krios_gifts[0].kind == "job"
+    gift = game.krios_gifts[0]
+    gift.x = game.man_x + g.KRIOS_W / 2
+    gift.y = game.man_y + g.KRIOS_H / 2
+    game.tick(.02)
+    assert not game.krios_gifts
+    assert game.boss_hp > hp
+
+
+def test_krios_flashes_red_on_damage_and_green_on_heal():
+    game, _ = fighting()
+    hit(game, 5)
+    assert game.snapshot()["krios"]["flash"]["kind"] == "damage"
+    game._heal_krios(5)
+    assert game.snapshot()["krios"]["flash"]["kind"] == "heal"
+
+
+def test_overheal_does_not_revert_the_phase():
+    game, _ = fighting()
+    game.krios_phase = 3
+    game.boss_hp = game.boss_max_hp
+    game._heal_krios(game.boss_max_hp)
+    game._advance_krios_phase()
+    assert game.krios_phase == 3
+    assert game.boss_hp > game.boss_max_hp
+
+
+def test_draft_notice_can_be_shot_down_before_it_heals():
+    game, _ = fighting()
+    game.boss_hp -= 10
+    hp = game.boss_hp
+    game.krios_gifts = [KriosGift(50, 30, "draft", game.elapsed)]
+    game.balls = [g.Ball(43, 30, 70, 0, 0)]
+    game.tick(.12)
+    assert not game.krios_gifts
+    assert game.boss_hp == hp
+    assert game.krios_explosions
+
+
+def test_job_offer_can_be_shot_down_before_it_heals():
+    game, _ = fighting()
+    game.krios_phase = 3
+    game.boss_hp -= 10
+    hp = game.boss_hp
+    game.krios_gifts = [KriosGift(50, 30, "job", game.elapsed)]
+    game.balls = [g.Ball(43, 30, 70, 0, 0)]
+    game.tick(.12)
+    assert not game.krios_gifts
+    assert game.boss_hp == hp
+
+
+def test_draft_notice_is_destroyed_by_a_beam():
+    game, (player,) = fighting()
+    player.x, player.y = 50, 30
+    player.effects["lightning"] = g.Effect(game.elapsed + 10)
+    player.fire_until = game.elapsed + 10
+    player.fire_aim = (100, 32)
+    game.krios_gifts = [KriosGift(60, 32, "draft", game.elapsed)]
+    game.tick(.01)
+    assert not game.krios_gifts
+    assert game.krios_explosions
+
+
+def test_krios_brunos_can_be_shot_down_and_stop_healing():
+    game, _ = fighting(krios_bruno_interval=3)
+    game.krios_phase = 5
+    game.krios_bruno_timer = .01
+    game.tick(.02)
+    assert len(game.krios_brunos) == 4
+    bruno = game.krios_brunos[0]
+    bruno.x, bruno.y = 50, 30
+    bruno.hp = 1
+    hp = game.boss_hp
+    game.balls = [g.Ball(48, 30, 70, 0, 0)]
+    game.tick(.05)
+    assert bruno not in game.krios_brunos
+    assert game.krios_explosions
+    assert game.boss_hp == hp
+
+
 def test_phase_two_ult_spins_hair_and_other_phases_do_not():
     game, _ = fighting()
     game.krios_phase = 1
@@ -375,7 +478,7 @@ def test_krios_body_does_not_block_a_dash():
     assert player.x > game.man_x + g.KRIOS_W
 
 
-def test_phase_five_spawns_four_brunos_one_per_edge_and_lasers_hit_krios():
+def test_phase_five_spawns_four_brunos_one_per_edge_and_lasers_heal_krios():
     game, (player,) = fighting(krios_bruno_interval=3, player_hp=10)
     game.krios_phase = 5
     game.krios_bruno_timer = .01
@@ -383,6 +486,7 @@ def test_phase_five_spawns_four_brunos_one_per_edge_and_lasers_hit_krios():
     assert len(game.krios_brunos) == 4
     assert {bruno.side for bruno in game.krios_brunos} == {"left", "right", "top", "bottom"}
     assert len(game.snapshot()["krios"]["brunos"]) == 4
+    assert all(bruno["heal"] for bruno in game.snapshot()["krios"]["brunos"])
 
     bruno = game.krios_brunos[0]
     bruno.laser_state = "warning"
@@ -391,8 +495,9 @@ def test_phase_five_spawns_four_brunos_one_per_edge_and_lasers_hit_krios():
     hp = game.boss_hp
     game.tick(.02)
     game.tick(.05)
-    assert game.boss_hp < hp
+    assert game.boss_hp > hp
     assert player.hp == 10
+    assert game.snapshot()["krios"]["flash"]["kind"] == "heal"
 
     game.krios_brunos.clear()
     game.krios_bruno_timer = 3

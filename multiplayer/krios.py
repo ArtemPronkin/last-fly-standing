@@ -181,6 +181,21 @@ ULT_WARNING = 0.45
 JUMP_INTERVAL = 8.0
 JUMP_TIME = .45
 GUITAR_RANGE = 22.0
+GIFT_SPEED = 26.0
+GIFT_LIFETIME = 20.0
+GIFT_INTERVAL = 4.0
+GIFT_HEAL = {"draft": .02, "job": .03}
+KRIOS_BRUNO_HP = 6
+
+DRAFT_ART = tuple(r"""  _____
+ |  !  |
+ |  !  |
+ '-----'""".splitlines())
+
+JOB_ART = tuple(r"""  _____
+ | $ $ |
+ |  $  |
+ '-----'""".splitlines())
 
 # name, text catalogs with weights, phase speed multipliers, extra attacks.
 KRIOS_PHASES = {
@@ -386,6 +401,18 @@ class KriosGuitar:
 
 
 @dataclass
+class KriosGift:
+    x: float
+    y: float
+    kind: str
+    born_at: float
+
+    def cells(self):
+        art = DRAFT_ART if self.kind == "draft" else JOB_ART
+        return glyph_cells(art, self.x, self.y)
+
+
+@dataclass
 class KriosBruno:
     x: float
     y: float
@@ -401,3 +428,6 @@ class KriosBruno:
     fired: bool = False
     aim_old: tuple[float, float] = (0.0, 0.0)
     next_hit: float = 0.0
+    hp: int = KRIOS_BRUNO_HP
+    max_hp: int = KRIOS_BRUNO_HP
+    hit: float = 0.0
