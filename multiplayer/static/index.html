@@ -231,6 +231,19 @@ canvas { display: block; width: 100%; height: 100%; background: #07090a; cursor:
               </div>
             </fieldset>
             <fieldset>
+              <legend>❤️ Предметы и улучшения</legend>
+              <div class="settings-grid">
+                <label for="settingHeartInterval">Сердечко каждые (с)<input id="settingHeartInterval" type="number" min="0.1" max="300" step="any" required></label>
+                <label for="settingUpgradeMin">Улучшения: интервал от (с)<input id="settingUpgradeMin" type="number" min="0.1" max="300" step="any" required></label>
+                <label for="settingUpgradeMax">Улучшения: интервал до (с)<input id="settingUpgradeMax" type="number" min="0.1" max="300" step="any" required></label>
+                <label for="settingShieldDuration">🛡️ Длительность щита (с)<input id="settingShieldDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingEyeLaserDps">👁️ Лазеры: урон (ХП/с)<input id="settingEyeLaserDps" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingEyeLaserDuration">👁️ Длительность лазеров (с)<input id="settingEyeLaserDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingNukeDamage">💣 Урон ядерки (% макс. ХП)<input id="settingNukeDamage" type="number" min="0" max="100" step="any" required></label>
+              </div>
+              <p style="margin: 10px 0 0; font-size: 12px">❤️ +1 ХП до максимума. 🛡️ Клинки уничтожают стрелы Тимура и вопросы Жукова. 👁️ Удерживайте ЛКМ для луча. 💣 Удар по ближайшему уязвимому боссу. Предметы исчезают через 30 с; повторный подбор обновляет эффект.</p>
+            </fieldset>
+            <fieldset>
               <legend>Тимур</legend>
               <div class="settings-grid">
                 <label for="settingHp" title="В начале каждой волны умножается на число подключённых игроков. До следующей волны не пересчитывается.">Тимур HP на игрока<input id="settingHp" type="number" min="1" max="10000" step="1" required></label>
@@ -445,6 +458,9 @@ let sentDx = 0, sentDy = 0;
 let nextAttackAt = 0;
 let settingsPending = false;
 const SETTING_FIELDS = {
+  heart_spawn_interval: "settingHeartInterval", upgrade_spawn_min: "settingUpgradeMin", upgrade_spawn_max: "settingUpgradeMax",
+  shield_duration: "settingShieldDuration", eye_laser_dps: "settingEyeLaserDps",
+  eye_laser_duration: "settingEyeLaserDuration", nuke_damage_percent: "settingNukeDamage",
   zhukov_hp: "settingZhukovHp", zhukov_speed: "settingZhukovSpeed", zhukov_book_radius: "settingZhukovBookRadius",
   zhukov_book_damage: "settingZhukovBookDamage", zhukov_stun_duration: "settingZhukovStun",
   zhukov_book_cooldown: "settingZhukovBookCooldown", zhukov_stage_duration: "settingZhukovStage",
@@ -744,7 +760,11 @@ function send(message) {
 }
 let aim = null;
 let firePointerId = null;
+let laserIntent = false, nextLaserAt = 0;
 function stopFiring() {
+  if (laserIntent) send({t: "fire", active: false});
+  laserIntent = false;
+  nextLaserAt = 0;
   const pointerId = firePointerId;
   firePointerId = null;
   if (pointerId !== null && canvas.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
@@ -766,7 +786,19 @@ function pointerAim(event, rect) {
 function attack(target) {
   const me = state?.players.find(p => p.id === myId);
   const now = performance.now();
-  if (state?.phase !== "playing" || !me?.alive || me.stunned || !target || now < nextAttackAt) return;
+  if (state?.phase !== "playing" || !me?.alive || me.stunned || !target) {
+    if (laserIntent) { send({t: "fire", active: false}); laserIntent = false; }
+    return;
+  }
+  if (me.effects?.some(effect => effect.id === "eye_laser")) {
+    if (now >= nextLaserAt && send({t: "fire", active: true, x: target.x, y: target.y})) {
+      laserIntent = true;
+      nextLaserAt = now + 50;
+    }
+    return;
+  }
+  if (laserIntent) { send({t: "fire", active: false}); laserIntent = false; nextAttackAt = 0; }
+  if (now < nextAttackAt) return;
   if (send({t: "attack", x: target.x, y: target.y})) nextAttackAt = now + state.settings.attack_cooldown * 1000;
 }
 canvas.addEventListener("pointermove", event => {
@@ -778,7 +810,7 @@ canvas.addEventListener("pointerdown", event => {
   event.preventDefault();
   aim = pointerAim(event, canvas.getBoundingClientRect());
   const me = state?.players.find(p => p.id === myId);
-  if (event.pointerType === "mouse" && state?.phase === "playing" && me?.alive && !$("play").hidden) {
+  if ((event.pointerType === "mouse" || me?.effects?.some(effect => effect.id === "eye_laser")) && state?.phase === "playing" && me?.alive && !$("play").hidden) {
     firePointerId = event.pointerId;
     canvas.setPointerCapture?.(event.pointerId);
   }
@@ -838,7 +870,16 @@ document.querySelectorAll("#pad button").forEach(button => {
 });
 
 $("startBtn").addEventListener("click", () => send({ t: "start" }));
-$("attackBtn").addEventListener("click", () => attack(aim));
+$("attackBtn").addEventListener("click", () => { if (!state?.players.find(p => p.id === myId)?.effects?.some(effect => effect.id === "eye_laser")) attack(aim); });
+$("attackBtn").addEventListener("pointerdown", event => {
+  const me = state?.players.find(p => p.id === myId);
+  if (event.button !== 0 || !me?.effects?.some(effect => effect.id === "eye_laser")) return;
+  event.preventDefault();
+  firePointerId = event.pointerId;
+  $("attackBtn").setPointerCapture?.(event.pointerId);
+  attack(aim);
+});
+$("attackBtn").addEventListener("lostpointercapture", () => stopFiring());
 $("dashBtn").addEventListener("click", dash);
 function closeSettings() {
   $("settingsForm").hidden = true;
@@ -942,6 +983,7 @@ function updateUi() {
     hearts.className = "hearts";
     hearts.textContent = " " + healthText(p);
     if (p.stunned) hearts.textContent += ` · СТАН ${(Math.ceil(p.stun_remaining * 10) / 10).toFixed(1)}с`;
+    for (const effect of p.effects || []) hearts.textContent += ` · ${effect.icon} ${Math.ceil(effect.remaining)}с`;
     hearts.setAttribute("aria-label", `${p.name}: ${p.hp} / ${p.max_hp} HP`);
     el.append(hearts);
     return el;
@@ -963,6 +1005,7 @@ function updateUi() {
   if (config.boss_type === "mentor") $("settingsSummary").textContent = `IT MENTOR · ${config.mentor_hp} HP на игрока · Лучи: толщина ${config.mentor_beam_thickness} ед., проекция ${config.mentor_beam_warning}с, атака ${config.mentor_beam_duration}с, пауза ${config.mentor_beam_cooldown}с, урон ${config.mentor_beam_damage} · Торпеды: каждые ${config.mentor_torpedo_interval}с, скорость ${config.mentor_torpedo_speed}, урон ${config.mentor_torpedo_damage} · Players ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с · Скорость игрока ${config.player_speed} · Дэш ${config.dash_cost} / ${config.stamina_max}`;
   if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
+  $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 🛡️ ${config.shield_duration}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
   if (showPanel) {
     const defeated = state.phase === "round_over";
     const over = defeated || state.phase === "match_over";
@@ -1061,10 +1104,12 @@ function drawBruno(bruno) {
 }
 function drawBrunoLasers(bruno) {
   if (!bruno.active || !bruno.laser.active) return;
+  drawLaserRays(bruno.laser.eyes.map((eye, i) => [eye, bruno.laser.ends[i]]));
+}
+function drawLaserRays(rays) {
   ctx.save();
   ctx.beginPath();
-  bruno.laser.eyes.forEach(([x, y], i) => {
-    const [tx, ty] = bruno.laser.ends[i];
+  rays.forEach(([[x, y], [tx, ty]]) => {
     ctx.moveTo(x * cw, y * ch);
     ctx.lineTo(tx * cw, ty * ch);
   });
@@ -1212,13 +1257,59 @@ const BOSS_RENDERERS = {
   zhukov: (state, color) => drawZhukov(state.boss, state.zhukov, state.scene, color),
 };
 
+function drawPickup(item) {
+  ctx.save();
+  ctx.font = `${Math.min(cw * 4, ch * 2)}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
+  ctx.shadowColor = item.kind === "heart" ? "#ef4444" : "#fbbf24";
+  ctx.shadowBlur = 7;
+  ctx.fillText(item.icon, item.x * cw, item.y * ch);
+  ctx.restore();
+}
+function drawEffectLabel(label, x, y) {
+  ctx.save();
+  ctx.font = `${Math.max(9, cw * 1.8)}px "Segoe UI Emoji", sans-serif`;
+  ctx.fillStyle = "#fde68a";
+  ctx.fillText(label, x * cw, Math.min(H - 1, y) * ch);
+  ctx.restore();
+}
+function drawShield(player) {
+  const x = Math.floor(player.x) + 3, y = Math.floor(player.y) + 2;
+  const radius = state.shield_radius || 11;
+  const phase = (state.effect_time || 0) * 4;
+  // The dotted boundary shows exactly the server's circular interception area.
+  for (let i = 0; i < 32; i++) {
+    const angle = i * Math.PI / 16;
+    put("·", x + Math.cos(angle) * radius, y + Math.sin(angle) * radius / 2, "#155e75");
+  }
+  for (let i = 0; i < 4; i++) {
+    const angle = phase + i * Math.PI / 2;
+    put(["/", "|", "\\", "-"][Math.floor(angle / (Math.PI / 4)) % 4],
+      x + Math.cos(angle) * radius, y + Math.sin(angle) * radius / 2, "#67e8f9");
+  }
+}
+function drawNuke(effect) {
+  if (effect.progress < .3) {
+    const y = Math.max(1, effect.y - 12 * (1 - effect.progress / .3));
+    drawPickup({kind: "nuke", icon: "💣", x: effect.x, y});
+    put("|", effect.x, Math.max(0, y - 2), "#fbbf24");
+    return;
+  }
+  const radius = 3 + (effect.progress - .3) / .7 * 22;
+  const color = effect.progress < .3 ? "#fef3c7" : "#fb923c";
+  for (let i = 0; i < 40; i++) {
+    const angle = i * Math.PI / 20;
+    put("*", effect.x + Math.cos(angle) * radius, effect.y + Math.sin(angle) * radius / 2, color);
+  }
+  put("BOOM", Math.max(0, effect.x - 2), effect.y, color);
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - lastFrame) / 1000); lastFrame = now;
   updateHeldFire();
   if (!state || $("play").hidden) return;
   $("attackBtn").disabled = state.phase !== "playing" ||
-    !state.players.find(p => p.id === myId)?.alive || state.players.find(p => p.id === myId)?.stunned || !aim || now < nextAttackAt;
+    !state.players.find(p => p.id === myId)?.alive || state.players.find(p => p.id === myId)?.stunned || !aim ||
+    (!state.players.find(p => p.id === myId)?.effects?.some(effect => effect.id === "eye_laser") && now < nextAttackAt);
   const me = state.players.find(p => p.id === myId);
   $("dashBtn").disabled = state.phase !== "playing" || !me?.alive || me.stunned ||
     me.dashing || me.stamina < state.settings.dash_cost;
@@ -1229,6 +1320,8 @@ function frame(now) {
   const bossColor = state.boss.absorbing ? (Math.floor(now / 120) % 2 ? "#fb923c" : "#f87171")
     : state.boss.hp === 0 ? "#64748b" : state.boss.hit ? "#f87171" : "#e7e2d8";
   BOSS_RENDERERS[state.boss.type]?.(state, bossColor, now);
+  for (const item of state.pickups || []) drawPickup(item);
+  for (const effect of state.explosions || []) drawNuke(effect);
   state.balls.forEach(([x, y, color]) => put("●", x, y, playerColor(color)));
   state.arrows.forEach(([x, y, d]) => {
     const [dx, dy, art] = ARROWS[d];
@@ -1249,6 +1342,8 @@ function frame(now) {
     const pos = p.id === myId && predicted ? predicted : p;
     const col = Math.floor(pos.x), row = Math.floor(pos.y), color = p.dashing ? "#7dd3fc" : p.hit ? "#f87171" : playerColor(p.color);
     FLY.forEach((line, i) => put(line, col, row + i, color));
+    if (p.effects?.some(effect => effect.id === "shield")) drawShield(p);
+    if (p.laser_rays?.length) drawLaserRays(p.laser_rays);
     if (p.dashing) {
       put("[", Math.max(0, col - 1), row + 1, "#38bdf8");
       put("]", Math.min(W - 1, col + FLY_W), row + 1, "#38bdf8");
@@ -1261,6 +1356,10 @@ function frame(now) {
     const heartsCol = Math.max(0, Math.min(W - hearts.length, col + 3 - Math.floor(hearts.length / 2)));
     put(hearts, heartsCol, tagRow + 1, "#f87171");
     if (p.stunned) put("* СТАН *", Math.max(0, col - 1), Math.max(0, tagRow - 1), "#fde047");
+    if (p.effects?.length) {
+      const label = p.effects.map(effect => `${effect.icon}${Math.ceil(effect.remaining)}с`).join(" ");
+      drawEffectLabel(label, Math.max(8, Math.min(W - 8, col + 3)), row + FLY_H + 1);
+    }
   });
   drawTongue(state.tongue, now);
   if (state.bruno.active && state.bruno.laser.warning) {

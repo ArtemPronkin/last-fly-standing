@@ -11,7 +11,7 @@ function setup() {
   const state = {phase: "playing", players: [{id: 1, alive: true}], settings: {attack_cooldown: .5}};
   const canvas = {addEventListener: (name, fn) => events[name] = fn,
     getBoundingClientRect: () => ({left: 100, top: 50, width: 1000, height: 600})};
-  const controls = {play: {hidden: false}, dashBtn: {}, attackBtn: {addEventListener: (name, fn) => events.fire = fn}};
+  const controls = {play: {hidden: false}, dashBtn: {}, attackBtn: {addEventListener: (name, fn) => events[name === "click" ? "fire" : "fire_" + name] = fn}};
   const document = {hidden: false, addEventListener: (name, fn) => documentEvents[name] = fn};
   const context = vm.createContext({W: 200, H: 60, state, canvas, myId: 1, nextAttackAt: 0,
     performance: {now: () => now}, send: message => {messages.push(message); return true;},
@@ -21,7 +21,7 @@ function setup() {
   vm.runInContext(html.slice(html.indexOf("const KEYS ="), html.indexOf('addEventListener("keyup"')), context);
   vm.runInContext(html.match(/addEventListener\("blur"[^\n]+/)[0], context);
   vm.runInContext(html.slice(html.indexOf("function frame("), html.indexOf("  ctx.clearRect", html.indexOf("function frame("))) + "}", context);
-  vm.runInContext(html.match(/\$\("attackBtn"\)\.addEventListener\("click"[^\n]+/)[0], context);
+  vm.runInContext(html.slice(html.indexOf('$("attackBtn").addEventListener("click"'), html.indexOf('$("dashBtn").addEventListener("click"')), context);
   const pointer = (extra = {}) => ({button: 0, buttons: 1, pointerId: 1, pointerType: "mouse", clientX: 350, clientY: 200, preventDefault() {}, ...extra});
   return {events, keys, messages, state, document, documentEvents, controls, pointer,
     advance: ms => now += ms, frame: () => vm.runInContext("frame(performance.now())", context)};
@@ -39,6 +39,69 @@ test("left click converts CSS canvas position into arena aim and respects cooldo
   t.events.pointerdown(t.pointer({clientX: 1100, clientY: 650}));
   assert.equal(t.messages[1].x, 200);
   assert.equal(t.messages[1].y, 60);
+});
+
+test("eye lasers refresh at 20Hz independently of shot cooldown and stop on release", () => {
+  const t = setup();
+  t.state.players[0].effects = [{id: "eye_laser", remaining: 10}];
+  t.events.pointerdown(t.pointer());
+  assert.deepEqual(JSON.parse(JSON.stringify(t.messages)), [{t: "fire", active: true, x: 50, y: 15}]);
+  t.advance(49); t.frame();
+  assert.equal(t.messages.length, 1);
+  t.events.pointermove(t.pointer({clientX: 800, clientY: 500}));
+  t.advance(1); t.frame();
+  assert.deepEqual(JSON.parse(JSON.stringify(t.messages[1])), {t: "fire", active: true, x: 140, y: 45});
+  t.keys.pointerup(t.pointer({buttons: 0}));
+  assert.deepEqual(JSON.parse(JSON.stringify(t.messages.at(-1))), {t: "fire", active: false});
+  t.advance(1000); t.frame();
+  assert.equal(t.messages.length, 3);
+});
+
+test("touch Fire holds the eye laser and its release click never restarts it", () => {
+  const t = setup();
+  t.state.players[0].effects = [{id: "eye_laser", remaining: 10}];
+  t.events.pointermove(t.pointer());
+  t.events.fire_pointerdown(t.pointer({pointerType: "touch"}));
+  assert.equal(t.messages.at(-1).active, true);
+  t.advance(50); t.frame();
+  assert.equal(t.messages.filter(m => m.active === true).length, 2);
+  t.keys.pointerup(t.pointer({buttons: 0}));
+  t.events.fire();
+  assert.equal(t.messages.at(-1).active, false);
+  t.advance(100); t.frame();
+  assert.equal(t.messages.length, 3);
+});
+
+test("laser pause, focus loss and death stop intent; resuming needs another press", () => {
+  for (const stop of [t => {t.state.phase = "cutscene";}, t => {t.state.players[0].alive = false;},
+    t => t.keys.blur(), t => {t.document.hidden = true; t.documentEvents.visibilitychange();}]) {
+    const t = setup();
+    t.state.players[0].effects = [{id: "eye_laser", remaining: 10}];
+    t.events.pointerdown(t.pointer());
+    stop(t); t.advance(50); t.frame();
+    assert.equal(t.messages.at(-1).active, false);
+    t.state.phase = "playing"; t.state.players[0].alive = true; t.document.hidden = false;
+    t.advance(50); t.frame();
+    assert.equal(t.messages.length, 2);
+    t.events.pointerdown(t.pointer());
+    assert.equal(t.messages.at(-1).active, true);
+  }
+});
+
+test("laser stun stops damage intent and expiration returns held fire to ordinary shots", () => {
+  const t = setup();
+  t.state.players[0].effects = [{id: "eye_laser", remaining: 10}];
+  t.events.pointerdown(t.pointer());
+  t.state.players[0].stunned = true;
+  t.advance(50); t.frame();
+  assert.equal(t.messages.at(-1).active, false);
+  t.state.players[0].stunned = false;
+  t.advance(50); t.frame();
+  assert.equal(t.messages.at(-1).active, true);
+  t.state.players[0].effects = [];
+  t.advance(50); t.frame();
+  assert.equal(t.messages.at(-2).active, false);
+  assert.equal(t.messages.at(-1).t, "attack");
 });
 
 test("right click and space do not fire; touching the arena aims and fires", () => {

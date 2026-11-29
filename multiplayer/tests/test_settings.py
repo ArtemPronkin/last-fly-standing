@@ -21,7 +21,12 @@ ZHUKOV_DEFAULTS = {
     "zhukov_question_interval": .8, "zhukov_question_speed": 14,
     "zhukov_question_damage": 1, "zhukov_ricochet_multiplier": 4, "zhukov_keyboard_damage": 1,
 }
-DEFAULTS = ZHUKOV_DEFAULTS | {
+PICKUP_DEFAULTS = {
+    "heart_spawn_interval": 3, "upgrade_spawn_min": 15, "upgrade_spawn_max": 25,
+    "shield_duration": 15, "eye_laser_dps": 10, "eye_laser_duration": 10,
+    "nuke_damage_percent": 20,
+}
+DEFAULTS = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | {
     "boss_type": "waves",
     "wave_boss_hp_growth": 20,
     "mentor_hp": 300,
@@ -60,7 +65,7 @@ DEFAULTS = ZHUKOV_DEFAULTS | {
     "arrow_spawn_multiplier": 2.0,
     "arrow_ramp_seconds": 120,
 }
-CUSTOM = ZHUKOV_DEFAULTS | {
+CUSTOM = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | {
     "boss_type": "timur",
     "wave_boss_hp_growth": 35,
     "mentor_hp": 500,

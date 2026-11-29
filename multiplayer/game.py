@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal, ROUND_CEILING, localcontext
 from functools import lru_cache
 from itertools import count
+from pickups import PickupSystem, Effect, UPGRADES, SHIELD_RADIUS, PICKUP_RADIUS, FIRE_LEASE
 from encounters import Encounter, TimurEncounter, MentorEncounter, ZhukovEncounter, WaveRotation
 from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
                     TERMINATOR_ART, QUESTIONS, TheoryQuestion, FlyingKeyboard,
@@ -75,6 +76,7 @@ MENTOR_ART = tuple(r"""      .-~~~~~-.
    /____| |____\
 """.splitlines())
 MENTOR_W, MENTOR_H = max(map(len, MENTOR_ART)), len(MENTOR_ART)
+MENTOR_BEAM_HIT_INTERVAL = 0.5
 TORPEDO_TURN_RATE = 0.7  # Radians/second; a fly can evade the gentle homing.
 TORPEDO_ART = tuple(r"""   ~      |\   ___________________
  ~   -----| |=|                   `-._
@@ -165,6 +167,13 @@ ENCOUNTERS = {
 @dataclass(frozen=True)
 class RoomSettings:
     boss_type: str = "waves"
+    heart_spawn_interval: float = 3.0
+    upgrade_spawn_min: float = 15.0
+    upgrade_spawn_max: float = 25.0
+    shield_duration: float = 15.0
+    eye_laser_dps: float = 10.0
+    eye_laser_duration: float = 10.0
+    nuke_damage_percent: float = 20.0
     wave_boss_hp_growth: float = 20.0
     zhukov_hp: int = 300
     zhukov_speed: float = 18.0
@@ -217,6 +226,10 @@ class RoomSettings:
 
     def updated(self, values: object) -> RoomSettings:
         limits = {
+            "heart_spawn_interval": (.1, 300),
+            "upgrade_spawn_min": (.1, 300), "upgrade_spawn_max": (.1, 300),
+            "shield_duration": (.1, 120), "eye_laser_duration": (.1, 120),
+            "eye_laser_dps": (0, 10000), "nuke_damage_percent": (0, 100),
             "wave_boss_hp_growth": (0, 100),
             "zhukov_hp": (1, 10000), "zhukov_speed": (0, 200),
             "zhukov_book_radius": (1, 80), "zhukov_book_damage": (0, 10000),
@@ -281,7 +294,10 @@ class RoomSettings:
                     raise ValueError("Setting must be an integer")
                 value = int(value)
             cleaned[key] = value
-        return replace(self, **cleaned)
+        result = replace(self, **cleaned)
+        if result.upgrade_spawn_min > result.upgrade_spawn_max:
+            raise ValueError("Minimum drop interval exceeds maximum")
+        return result
 
 
 def move_fly(x: float, y: float, dx: int, dy: int, dt: float,
@@ -342,6 +358,9 @@ class Player:
     dash_vx: float = 0.0
     dash_vy: float = 0.0
     stunned_until: float = 0.0
+    effects: dict[str, Effect] = field(default_factory=dict)
+    fire_until: float = 0.0
+    fire_aim: tuple[float, float] = (0.0, 0.0)
 
     def touches(self, col: int, row: int) -> bool:
         r = row - int(self.y)
@@ -507,6 +526,10 @@ class Game:
         self._clear_arena()
 
     def _clear_arena(self, boss_type: str | None = None, *, reset_music: bool = True) -> None:
+        self.pickups = PickupSystem(self)
+        for player in self.players.values():
+            player.effects.clear()
+            player.fire_until = 0.0
         self.boss_type = boss_type or (next(iter(ENCOUNTERS)) if self.settings.boss_type == "waves"
                                        else self.settings.boss_type)
         self.questions: list[TheoryQuestion] = []
@@ -528,7 +551,7 @@ class Game:
         self.mentor_beam_state = "cooldown"
         self.mentor_beam_timer = 0.0
         self.mentor_beam_axis = "horizontal"
-        self.mentor_beam_hit_players: set[int] = set()
+        self.mentor_beam_next_hit: dict[int, float] = {}
         self.mentor_torpedo_timer = self.settings.mentor_torpedo_interval
         self.mentor_bursts = 0
         self.arrows: list[Arrow] = []
@@ -644,6 +667,8 @@ class Game:
 
     def attack(self, pid: int, target_x: object = None, target_y: object = None) -> bool:
         p = self.players.get(pid)
+        if p and self._has_effect(p, "eye_laser"):
+            return self.set_fire(pid, True, target_x, target_y)
         if (self.phase != PLAYING or (self.boss_hp <= 0 and not self.bruno_active) or p is None or
                 not p.alive or not p.connected or self.elapsed < p.stunned_until or self.elapsed + 1e-9 < p.next_attack_at):
             return False
@@ -659,6 +684,29 @@ class Game:
         self.balls.append(Ball(float(x), float(y), BALL_SPEED * to_x / distance,
                                BALL_SPEED * to_y / distance, p.color))
         p.next_attack_at = self.elapsed + self.settings.attack_cooldown
+        return True
+
+    def _has_effect(self, player: Player, kind: str) -> bool:
+        effect = player.effects.get(kind)
+        return effect is not None and effect.expires_at > self.elapsed + 1e-9
+
+    def set_fire(self, pid: int, active: object, x: object = None, y: object = None) -> bool:
+        player = self.players.get(pid)
+        if player is None or type(active) is not bool:
+            return False
+        if not active:
+            player.fire_until = 0.0
+            return True
+        if (self.phase != PLAYING or not player.alive or not player.connected or
+                self.elapsed + 1e-9 < player.stunned_until or not self._has_effect(player, "eye_laser")):
+            return False
+        if any(type(value) not in (int, float) or not 0 <= value <= limit
+               for value, limit in ((x, W), (y, H))):
+            return False
+        if math.hypot(x - player.center[0], (y - player.center[1]) * 2) <= 1e-9:
+            return False
+        player.fire_aim = (x, y)
+        player.fire_until = self.elapsed + FIRE_LEASE
         return True
 
     def connected(self) -> list[Player]:
@@ -819,6 +867,7 @@ class Game:
             self._end_defeat()
             return
         self.phase = MATCH_OVER
+        self._stop_pickups()
         self.scene = ""
         self.message = f"Victory! {self.encounter.name} defeated!"
         self.timer = 0.0
@@ -837,6 +886,7 @@ class Game:
             p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
 
     def _end_defeat(self) -> None:
+        self._stop_pickups()
         self.message = "All flies are down!"
         self.scene = ""
         self.phase = ROUND_OVER
@@ -859,12 +909,21 @@ class Game:
 
     # ---- simulation --------------------------------------------------
 
+    def _stop_pickups(self) -> None:
+        self.pickups.items.clear()
+        self.pickups.explosions.clear()
+        for player in self.players.values():
+            player.effects.clear()
+            player.fire_until = 0.0
+
     def _begin_scene(self, scene: str) -> None:
         self._stop_mentor_attacks()
         self.bruno_laser_firing = False
         self.bruno_laser_warning = 0.0
         self.bruno_laser_target = None
         self.phase = CUTSCENE
+        for player in self.players.values():
+            player.fire_until = 0.0
         self.scene = scene
         self.timer, self.message = {
             "bruno_intro": (BRUNO_INTRO_SECONDS, BRUNO_INTRO_TEXT),
@@ -1080,7 +1139,16 @@ class Game:
             # the configured duration, even when it falls between server ticks.
             boundary = min((p.dash_remaining for p in self.alive()
                             if p.dash_remaining > 0), default=remaining)
-            step = min(remaining, boundary)
+            step = min(remaining, boundary, max(1e-9, self.pickups.heart_timer),
+                       max(1e-9, self.pickups.upgrade_timer))
+            if self.pickups.items or any(p.effects for p in self.alive()):
+                step = min(step, TICK)
+            for p in self.alive():
+                for effect in p.effects.values():
+                    if effect.expires_at > self.elapsed + 1e-9:
+                        step = min(step, effect.expires_at - self.elapsed)
+                if p.fire_until > self.elapsed + 1e-9:
+                    step = min(step, p.fire_until - self.elapsed)
             stun_boundary = min((p.stunned_until - self.elapsed for p in self.alive()
                                  if p.stunned_until > self.elapsed + 1e-9), default=step)
             step = min(step, stun_boundary)
@@ -1147,7 +1215,12 @@ class Game:
             self.sad = max(0.0, self.sad - dt)
             self.gulp = max(0.0, self.gulp - dt)
             self.boss_hit = max(0.0, self.boss_hit - dt)
+            previous = {p.id: (p.x, p.y) for p in self.alive()}
+            self._previous_flies = previous
+            self._previous_bosses = {target: position for target, (_, position, _) in self._boss_shapes().items()}
             self.encounter.tick(self, dt)
+            if self.phase == PLAYING:
+                self.pickups.tick(self, dt, previous)
 
     def _tick_timur(self, dt: float) -> None:
         self.bruno_hit = max(0.0, self.bruno_hit - dt)
@@ -1306,6 +1379,8 @@ class Game:
             t = i / steps
             nx, ny = x + projectile.vx * dt * t, y + projectile.vy * dt * t
             cells = projectile.cells(nx, ny, angle + rotation * t)
+            if not keyboard and self._shield_blocks(((c, r) for c, r, _ in cells), t, previous):
+                return "consumed", t
             for player in self.alive():
                 if player.dash_remaining > 0 or (not keyboard and player.id in projectile.hit_players):
                     continue
@@ -1338,6 +1413,8 @@ class Game:
                 elif math.hypot(question.vx, question.vy * 2) <= 1e-9:
                     question.vx = self.settings.zhukov_question_speed
             result, fraction = self._sweep_zhukov_projectile(question, dt, previous, previous_boss)
+            if result == "consumed":
+                continue
             if result == "boss":
                 if self.zhukov_state == "preparation":
                     self.zhukov_blush = 1.2
@@ -1348,7 +1425,9 @@ class Game:
                 question.vy *= -self.settings.zhukov_ricochet_multiplier
                 mid = {p.id: (previous.get(p.id, (p.x, p.y))[0] * (1 - fraction) + p.x * fraction,
                               previous.get(p.id, (p.x, p.y))[1] * (1 - fraction) + p.y * fraction) for p in self.alive()}
-                self._sweep_zhukov_projectile(question, dt * (1 - fraction), mid)
+                result, _ = self._sweep_zhukov_projectile(question, dt * (1 - fraction), mid)
+                if result == "consumed":
+                    continue
             if any(0 <= col < W and 0 <= row < H for col, row, _ in question.cells()):
                 kept.append(question)
         self.questions = kept
@@ -1406,7 +1485,7 @@ class Game:
         self.torpedoes.clear()
         self.mentor_beam_state = "idle"
         self.mentor_beam_timer = 0.0
-        self.mentor_beam_hit_players.clear()
+        self.mentor_beam_next_hit.clear()
 
     def _prepare_mentor_attacks(self) -> None:
         if self.phase != PLAYING or not self.alive() or self.boss_hp <= 0:
@@ -1416,7 +1495,7 @@ class Game:
                 self.mentor_beam_axis = self.rng.choice(("horizontal", "vertical"))
                 self.mentor_beam_state = "warning"
                 self.mentor_beam_timer = self.settings.mentor_beam_warning
-                self.mentor_beam_hit_players.clear()
+                self.mentor_beam_next_hit.clear()
             elif self.mentor_beam_state == "warning":
                 self.mentor_beam_state = "active"
                 self.mentor_beam_timer = self.settings.mentor_beam_duration
@@ -1476,7 +1555,8 @@ class Game:
         centers = [((H if horizontal else W) * k / 4) for k in (1, 2, 3)]
         radius = self.settings.mentor_beam_thickness / (4 if horizontal else 2)
         for p in self.alive():
-            if p.id in self.mentor_beam_hit_players or p.dash_remaining > 0:
+            if (self.elapsed + 1e-9 < self.mentor_beam_next_hit.get(p.id, 0.0) or
+                    p.dash_remaining > 0):
                 continue
             x, y = previous.get(p.id, (p.x, p.y))
             # Sweep the occupied fly cells, including fast crossings of a narrow strip.
@@ -1487,7 +1567,7 @@ class Game:
                 if any(min(start, end) < center + radius and max(start, end) + extent > center - radius
                        for center in centers):
                     if self._damage(p, self.settings.mentor_beam_damage, f"IT MENTOR's beams hit {p.name}"):
-                        self.mentor_beam_hit_players.add(p.id)
+                        self.mentor_beam_next_hit[p.id] = self.elapsed + MENTOR_BEAM_HIT_INTERVAL
                     break
 
     def _move_torpedoes(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
@@ -1616,6 +1696,94 @@ class Game:
         self.man_moving = travelled > 1e-9
         self.tongue_tip = self.mouth
 
+    def _boss_shapes(self):
+        width, height = self.boss_size
+        return {
+            "boss": (self.boss_hp > 0, (self.man_x, self.man_y),
+                     ((0, 0), (width, 0), (width, height), (0, height))),
+            "bruno": (self.bruno_active, (self.bruno_x, self.bruno_y),
+                      ((BRUNO_W / 4, 0), (3 * BRUNO_W / 4, 0), (BRUNO_W, BRUNO_H / 2),
+                       (3 * BRUNO_W / 4, BRUNO_H), (BRUNO_W / 4, BRUNO_H), (0, BRUNO_H / 2))),
+        }
+
+    def _vulnerable_bosses(self):
+        targets = {}
+        if self.boss_hp > 0 and (not self.bruno_active or self.final_phase):
+            width, height = self.boss_size
+            targets["boss"] = (self.man_x + width / 2, self.man_y + height / 2, self.boss_max_hp)
+        if self.bruno_active:
+            targets["bruno"] = (self.bruno_x + BRUNO_W / 2, self.bruno_y + BRUNO_H / 2, self.bruno_max_hp)
+        return targets
+
+    def _damage_boss(self, target: str, amount: int) -> None:
+        """All player weapons share vulnerability and one-shot scene transitions."""
+        if self.phase != PLAYING or amount <= 0 or target not in self._vulnerable_bosses():
+            return
+        if target == "bruno":
+            self.bruno_hp = max(0, self.bruno_hp - amount)
+            self.bruno_hit = .12
+            if self.bruno_hp == 0:
+                self.bruno_active = False
+                if not self.final_phase:
+                    self._begin_scene("bruno_outro")
+                    return
+                self.bruno_laser_firing = False
+                self.bruno_laser_warning = 0.0
+                self.bruno_laser_target = None
+        else:
+            self.boss_hp = max(0, self.boss_hp - amount)
+            self.boss_hit = .12
+            self.encounter.on_hit(self)
+
+    def _player_laser_rays(self, player, position=None, boss_positions=None):
+        rays = []
+        px, py = position if position is not None else (player.x, player.y)
+        for dx in (2.5, 4.5):
+            eye = px + dx, py + .5
+            end = laser_endpoint(eye, player.fire_aim)
+            hits = []
+            for target, (active, (bx, by), shape) in self._boss_shapes().items():
+                if active:
+                    if boss_positions is not None:
+                        bx, by = boss_positions[target]
+                    t = segment_polygon_hit(eye[0] - bx, eye[1] - by, end[0] - bx, end[1] - by, shape)
+                    if t is not None:
+                        hits.append((t, target))
+            target = None
+            if hits:
+                t, target = min(hits)
+                end = (eye[0] + (end[0] - eye[0]) * t, eye[1] + (end[1] - eye[1]) * t)
+            rays.append((eye, end, target))
+        return rays
+
+    def _pickup_position_free(self, x, y):
+        for active, (bx, by), shape in self._boss_shapes().values():
+            if active and segment_polygon_hit(x - bx, y - by, x - bx, y - by, shape) is not None:
+                return False
+        return all(math.hypot(p.center[0] - x, (p.center[1] - y) * 2) > 10 for p in self.alive())
+
+    def _fly_sweeps_pickup(self, player, previous, item):
+        # The icon has a 2-screen-unit radius; expand the moving sprite bounds.
+        x, y = previous
+        shape = ((-PICKUP_RADIUS, -PICKUP_RADIUS / 2), (FLY_W + PICKUP_RADIUS, -PICKUP_RADIUS / 2),
+                 (FLY_W + PICKUP_RADIUS, FLY_H + PICKUP_RADIUS / 2),
+                 (-PICKUP_RADIUS, FLY_H + PICKUP_RADIUS / 2))
+        return segment_polygon_hit(item.x - x, item.y - y, item.x - player.x, item.y - player.y, shape) is not None
+
+    def _shield_blocks(self, cells, fraction=1.0, previous=None):
+        cells = tuple(cells)
+        previous = previous if previous is not None else getattr(self, "_previous_flies", {})
+        for player in self.alive():
+            effect = player.effects.get("shield")
+            if effect is None or effect.expires_at < self.elapsed - 1e-9:
+                continue
+            px, py = previous.get(player.id, (player.x, player.y))
+            cx = px + (player.x - px) * fraction + FLY_W // 2
+            cy = py + (player.y - py) * fraction + FLY_H // 2
+            if any(math.hypot(col - cx, (row - cy) * 2) <= SHIELD_RADIUS for col, row in cells):
+                return True
+        return False
+
     def _move_balls(self, dt: float, previous_bosses=None) -> None:
         previous_man, previous_bruno = previous_bosses or (
             (self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
@@ -1642,23 +1810,9 @@ class Game:
                         hits.append((hit, name))
             if hits:
                 target = min(hits)[1]
-                if target == "bruno":
-                    self.bruno_hp = max(0, self.bruno_hp - 1)
-                    self.bruno_hit = 0.12
-                    if self.bruno_hp == 0:
-                        self.bruno_active = False
-                        if not self.final_phase:
-                            self._begin_scene("bruno_outro")
-                            return
-                        self.bruno_laser_firing = False
-                        self.bruno_laser_warning = 0.0
-                        self.bruno_laser_target = None
-                elif not self.bruno_active or self.final_phase:
-                    self.boss_hp = max(0, self.boss_hp - 1)
-                    self.boss_hit = 0.12
-                    self.encounter.on_hit(self)
-                    if self.phase != PLAYING:
-                        return
+                self._damage_boss(target, 1)
+                if self.phase != PLAYING:
+                    return
             elif 0 <= new_x < W and 0 <= new_y < H:
                 ball.x, ball.y = new_x, new_y
                 kept.append(ball)
@@ -1775,18 +1929,30 @@ class Game:
     def _move_arrows(self, dt: float) -> None:
         kept: list[Arrow] = []
         for a in self.arrows:
+            destroyed = False
             if a.homing:
-                if not self._curve_into_mouth(a, dt):
+                old_x, old_y = a.x, a.y
+                swallowed = self._curve_into_mouth(a, dt)
+                steps = max(1, math.ceil(math.hypot(a.x - old_x, (a.y - old_y) * 2)))
+                destroyed = any(self._shield_blocks(a.cells(old_x + (a.x - old_x) * i / steps,
+                                                          old_y + (a.y - old_y) * i / steps), i / steps)
+                                for i in range(steps + 1))
+                if not swallowed and not destroyed:
                     kept.append(a)
                 continue
             vx, vy = a.velocity
             new_x, new_y = a.x + vx * dt, a.y + vy * dt
             # Sweep the whole path so fast arrows cannot skip over a fly.
-            steps = max(1, math.ceil(max(abs(vx), abs(vy)) * dt))
+            movement = max((math.hypot(p.x - old[0], (p.y - old[1]) * 2)
+                            for p in self.alive() for old in [getattr(self, "_previous_flies", {}).get(p.id, (p.x, p.y))]), default=0)
+            steps = max(1, math.ceil(max(abs(vx), abs(vy)) * dt + movement))
             for i in range(steps + 1):
                 x = a.x + (new_x - a.x) * i / steps
                 y = a.y + (new_y - a.y) * i / steps
                 cells = a.cells(x, y)
+                if self._shield_blocks(cells, i / steps):
+                    destroyed = True
+                    break
                 if any(a.in_catch_zone(col, row, self.man_x, self.man_y)
                        for col, row in cells):
                     a.x, a.y = x, y
@@ -1799,7 +1965,7 @@ class Game:
                             self.sad = SAD_SECONDS
             if not a.homing:
                 a.x, a.y = new_x, new_y
-            if a.homing or not a.off_screen:
+            if not destroyed and (a.homing or not a.off_screen):
                 kept.append(a)
         self.arrows = kept
 
@@ -1819,6 +1985,8 @@ class Game:
         return False
 
     def _eliminate(self, p: Player, text: str) -> None:
+        p.effects.clear()
+        p.fire_until = 0.0
         p.hp = 0
         p.alive = False
         p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
@@ -1968,6 +2136,13 @@ class Game:
             "final_phase": self.final_phase,
             "turnstiles": [[math.floor(gate.x), math.floor(gate.y), gate.angle] for gate in self.turnstiles],
             "settings": asdict(self.settings),
+            "pickups": self.pickups.snapshot(),
+            "upgrades": [{"id": key, "name": upgrade.name, "icon": upgrade.icon} for key, upgrade in UPGRADES.items()],
+            "shield_radius": SHIELD_RADIUS,
+            "effect_time": self.elapsed,
+            "explosions": [{"x": effect["x"], "y": effect["y"],
+                            "progress": 1 - max(0, effect["until"] - self.elapsed) / .8}
+                           for effect in self.pickups.explosions if effect["until"] > self.elapsed],
             "boss": {"hp": self.boss_hp, "max_hp": self.boss_max_hp,
                      "type": self.boss_type, "name": self.encounter.name, "w": self.boss_size[0], "h": self.boss_size[1],
                      "hit": self.boss_hit > 0,
@@ -2026,6 +2201,13 @@ class Game:
                 "dash_vx": p.dash_vx, "dash_vy": p.dash_vy,
                 "stunned": self.elapsed + 1e-9 < p.stunned_until,
                 "stun_remaining": round(max(0.0, p.stunned_until - self.elapsed), 4),
+                "effects": [{"id": key, "icon": UPGRADES[key].icon, "name": UPGRADES[key].name,
+                             "remaining": round(max(0, effect.expires_at - self.elapsed), 3)}
+                            for key, effect in p.effects.items() if effect.expires_at > self.elapsed + 1e-9],
+                "laser_rays": [[eye, end] for eye, end, _ in self._player_laser_rays(p)]
+                              if self.phase == PLAYING and p.alive and p.connected and
+                              self._has_effect(p, "eye_laser") and p.fire_until > self.elapsed and
+                              self.elapsed + 1e-9 >= p.stunned_until else [],
             } for p in self.players.values()],
             "arrows": [[math.floor(a.x), math.floor(a.y),
                         DIRECTIONS.index((a.dx, a.dy)) if (a.dx, a.dy) in DIRECTIONS else 0]

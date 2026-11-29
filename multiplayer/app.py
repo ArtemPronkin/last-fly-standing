@@ -235,6 +235,8 @@ async def play(ws: WebSocket, code: str) -> None:
                 game.start(player.id)
             elif kind == "attack":
                 game.attack(player.id, message.get("x"), message.get("y"))
+            elif kind == "fire":
+                game.set_fire(player.id, message.get("active"), message.get("x"), message.get("y"))
             elif kind == "dash":
                 game.dash(player.id)
             elif kind == "settings":

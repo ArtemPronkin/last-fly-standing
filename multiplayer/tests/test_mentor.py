@@ -80,7 +80,7 @@ def test_beam_projection_active_duration_and_cooldown_boundaries(axis):
     game.tick(.01)
     assert player.hp == 99
     game.tick(4.99)
-    assert player.hp == 99 and game.mentor_beam_state == "cooldown"
+    assert player.hp == 90 and game.mentor_beam_state == "cooldown"
     assert game.mentor_beam_timer == pytest.approx(3)
     game.tick(3 - 1e-6)
     assert game.mentor_beam_state == "cooldown"
@@ -120,13 +120,104 @@ def test_fast_fly_crossing_beam_is_hit_and_dash_does_not_consume_hit():
     game.tick(.2)
     assert player.hp == 93
     player.x = 48
-    game.mentor_beam_hit_players.clear()
+    game.mentor_beam_next_hit.clear()
     assert game.dash(player.id)
     game.tick(0)
-    assert player.hp == 93 and player.id not in game.mentor_beam_hit_players
+    assert player.hp == 93 and player.id not in game.mentor_beam_next_hit
     player.dash_remaining = 0
     game.tick(0)
     assert player.hp == 86
+
+
+@pytest.mark.parametrize("axis", ["horizontal", "vertical"])
+def test_active_beams_repeat_damage_every_half_second_for_each_player(axis):
+    game, group = fighting(2, mentor_beam_damage=7, mentor_torpedo_interval=60)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", axis, 5
+    for player in group:
+        player.x, player.y = (10, 14) if axis == "horizontal" else (49, 5)
+    game.tick(0)
+    assert [p.hp for p in group] == [93, 93]
+    game.tick(.5 - 1e-6)
+    assert [p.hp for p in group] == [93, 93]
+    game.tick(1e-6)
+    assert [p.hp for p in group] == [86, 86]
+    game.tick(0)
+    assert [p.hp for p in group] == [86, 86]
+    game.tick(2)
+    assert [p.hp for p in group] == [58, 58]
+
+
+@pytest.mark.parametrize("axis", ["horizontal", "vertical"])
+def test_repeat_beam_hit_requires_contact_and_resumes_on_another_beam(axis):
+    game, (player,) = fighting(mentor_beam_damage=1, mentor_torpedo_interval=60)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", axis, 5
+    player.x, player.y = (10, 14) if axis == "horizontal" else (49, 5)
+    game.tick(0)
+    assert player.hp == 99
+    player.x, player.y = 10, 5
+    game.tick(1.1)
+    assert player.hp == 99
+    player.x, player.y = (10, 29) if axis == "horizontal" else (99, 5)
+    game.tick(0)
+    assert player.hp == 98
+
+
+def test_repeat_beam_hit_waits_for_dash_to_end_without_consuming_damage_timer():
+    game, (player,) = fighting(mentor_beam_damage=1, dash_distance=1, mentor_torpedo_interval=60)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", "horizontal", 5
+    player.x, player.y = 20, 14
+    game.tick(0)
+    assert player.hp == 99
+    game.tick(.25)
+    assert game.dash(player.id)
+    game.tick(.5)
+    assert player.hp == 99 and player.dash_remaining == 0
+    game.tick(.01)
+    assert player.hp == 98
+
+
+def test_zero_beam_damage_does_not_arm_repeat_timer():
+    game, (player,) = fighting(mentor_beam_damage=0)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", "horizontal", 5
+    player.x, player.y = 20, 14
+    game.tick(0)
+    game.tick(1)
+    assert player.hp == 100 and not game.mentor_beam_next_hit
+
+
+def test_new_beam_cycle_resets_repeat_timer_even_with_short_attacks():
+    game, (player,) = fighting(mentor_beam_damage=1, mentor_beam_duration=.1,
+                              mentor_beam_warning=.1, mentor_beam_cooldown=0,
+                              mentor_torpedo_interval=60)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", "horizontal", .1
+    player.x, player.y = 49, 14
+    game.tick(0)
+    assert player.hp == 99
+    game.tick(.2)
+    assert game.mentor_beam_state == "active"
+    game.tick(.01)
+    assert player.hp == 98
+
+
+def test_cutscene_freezes_beam_repeat_timer_and_restart_clears_it():
+    game, (player,) = fighting(mentor_beam_damage=1, mentor_torpedo_interval=60)
+    game.mentor_beam_state, game.mentor_beam_axis, game.mentor_beam_timer = "active", "horizontal", 5
+    player.x, player.y = 20, 14
+    game.tick(0)
+    game.tick(.2)
+    game.phase, game.scene, game.timer = g.CUTSCENE, "bruno_intro", 10
+    game.tick(2)
+    assert player.hp == 99 and game.elapsed == pytest.approx(.2)
+    game.phase, game.scene = g.PLAYING, ""
+    game.tick(.3 - 1e-6)
+    assert player.hp == 99
+    game.tick(1e-6)
+    assert player.hp == 98
+    game._eliminate(player, "down")
+    game.tick(0)
+    assert not game.mentor_beam_next_hit
+    assert game.start(player.id)
+    assert not game.mentor_beam_next_hit
 
 
 def test_large_step_does_not_extend_dash_immunity_or_warning():
