@@ -64,7 +64,7 @@ select { width: 100%; }
 #staminaLabel { display: flex; justify-content: space-between; gap: 10px; color: #7dd3fc; font-size: 12px; }
 #staminaHealth { height: 7px; background: #10232c; border: 1px solid #27566c; }
 #staminaFill { width: 100%; height: 100%; background: #38bdf8; }
-#stageWrap { position: absolute; inset: 0; }
+#stageWrap { position: absolute; inset: 0 0 116px; }
 #stage { position: absolute; inset: 0; }
 canvas { display: block; width: 100%; height: 100%; background: #07090a; cursor: crosshair; touch-action: none; }
 #overlay { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 60px 12px 36px; pointer-events: none; }
@@ -93,6 +93,9 @@ canvas { display: block; width: 100%; height: 100%; background: #07090a; cursor:
 #matchResults .results-note { margin: 10px 0 16px; font-size: 11px; }
 .results-panel > .room-actions { position: sticky; bottom: -18px; padding: 12px 0; background: #101316; border-top: 1px solid var(--line); }
 @media (max-width: 600px) {
+  .party { gap: 8px; }
+  #roundLabel { font-size: 11px; white-space: normal; max-width: 125px; }
+  .score { white-space: normal; font-size: 11px; }
   .results-rankings { grid-template-columns: 1fr; }
   .ranking-scroll { max-height: 180px; }
 }
@@ -152,6 +155,41 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
 #status { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 12px; right: 12px; z-index: 2;
   width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; padding: 3px 8px; color: var(--muted); background: rgba(7, 9, 10, .78); border-radius: 3px; font-size: 13px; text-align: center; pointer-events: none; }
 #status:empty { display: none; }
+#status { bottom: max(120px, calc(env(safe-area-inset-bottom) + 120px)); }
+#skillBar { position: absolute; z-index: 2; bottom: 0; left: 0; right: 0; min-height: 112px;
+  display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+  background: linear-gradient(#141b22, #0b1015); border-top: 1px solid #40505d; box-shadow: 0 -6px 30px #0008; }
+.hero-summary { width: 180px; min-width: 0; text-align: left; }
+.hero-summary strong { display: block; color: #fde047; font-size: 14px; }
+.hero-summary small { color: #a3b2bf; font-size: 11px; }
+.hero-summary pre { margin: 3px 0; color: #9edbb5; line-height: 1; font-size: 13px; }
+.skill { position: relative; width: 116px; height: 88px; padding: 5px; border: 1px solid #536371; border-bottom: 3px solid #687f8a;
+  border-radius: 4px; background: #1a252e; color: #e5edf0; text-align: center; touch-action: manipulation; }
+.skill:disabled { opacity: .62; }
+.skill.active { border-color: #7fe8b0; box-shadow: inset 0 0 22px #4ade8024; }
+.skill-symbol { display: block; font-size: 25px; line-height: 28px; color: #a2dcf6; white-space: pre; }
+.skill-name { display: block; font-size: 11px; }
+.skill-state { display: block; min-height: 15px; font-size: 10px; color: #c8d3dd; }
+.skill kbd { position: absolute; top: 3px; left: 5px; font: 11px var(--mono); color: #fde047; }
+.class-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.class-choice { padding: 10px 5px; background: #182129; color: var(--text); border: 1px solid #3a4a55; min-width: 0; }
+.class-choice[aria-pressed="true"] { border-color: #fde047; background: #342f17; }
+.class-choice strong, .class-choice small { display: block; }
+.class-choice strong { font-size: 12px; }
+.class-choice small { font-size: 10px; color: #b4bec6; margin-top: 5px; }
+#classDescription { text-align: left; font-size: 11px; }
+#classDescription p { margin-bottom: 8px; }
+#classMessage { font-size: 11px; color: #fde047; }
+#lobby { width: min(100%, 640px); }
+@media (max-width: 600px) {
+  .hero-summary { width: 90px; }
+  .hero-summary strong { font-size: 11px; }
+  .hero-summary small { font-size: 9px; }
+  #skillBar { gap: 5px; padding-left: 5px; padding-right: 5px; }
+  .skill { width: 82px; }
+  .skill-name { font-size: 10px; }
+  .skill-state { font-size: 9px; }
+}
 
 #pad { display: none; position: fixed; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 5;
   grid-template: repeat(3, 50px) / repeat(3, 50px); gap: 3px; opacity: .88; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -160,6 +198,9 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
 #attackBtn { display: none; position: fixed; left: 14px; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 5; min-height: 64px; min-width: 88px; touch-action: manipulation; }
 #dashBtn { display: none; position: fixed; left: 14px; bottom: max(100px, calc(env(safe-area-inset-bottom) + 100px)); z-index: 5; min-height: 54px; min-width: 88px; background: #38bdf8; touch-action: manipulation; }
 @media (pointer: coarse) {
+  #skillBar { bottom: 164px; }
+  #stageWrap { bottom: 280px; }
+  #status { bottom: 280px; }
   body:has(#play:not([hidden])) #pad { display: grid; }
   body:has(#play:not([hidden])) #attackBtn { display: block; }
   body:has(#play:not([hidden])) #dashBtn { display: block; }
@@ -218,6 +259,11 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
         <section class="panel" id="lobby" hidden>
           <h2 id="lobbyTitle">Room ready</h2>
           <p id="lobbyText"></p>
+          <section aria-label="Выбор класса">
+            <div id="classChoices" class="class-choices"></div>
+            <div id="classDescription"></div>
+            <p id="classMessage">Класс можно менять до начала матча и после поражения.</p>
+          </section>
           <section id="matchResults" aria-label="Статистика матча" hidden>
             <div class="results-waves"><span>Пройдено волн</span><strong id="resultsWaves">0</strong></div>
             <div class="results-rankings">
@@ -250,7 +296,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
           <div id="settingsBackdrop" hidden></div>
           <form id="settingsForm" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" novalidate hidden>
             <header class="settings-header">
-              <div><h3 id="settingsTitle">Настройки комнаты</h3><p>Выберите категорию. Изменения сохраняются вместе.</p></div>
+              <div><h3 id="settingsTitle">Настройки комнаты</h3><p>База × множитель^(волна − 1). На первой волне — база; ×1 отключает рост.</p></div>
               <button type="button" class="ghost" id="closeSettingsBtn" aria-label="Закрыть настройки">✕</button>
             </header>
             <div class="settings-layout">
@@ -259,7 +305,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <button type="button" id="settingsTab-players" role="tab" aria-controls="settingsPanel-players" aria-selected="false" tabindex="-1" data-settings-tab="players">Игроки</button>
                 <button type="button" id="settingsTab-dash" role="tab" aria-controls="settingsPanel-dash" aria-selected="false" tabindex="-1" data-settings-tab="dash">Стамина и дэш</button>
                 <button type="button" id="settingsTab-pickups" role="tab" aria-controls="settingsPanel-pickups" aria-selected="false" tabindex="-1" data-settings-tab="pickups">Предметы и улучшения</button>
-                <button type="button" id="settingsTab-offense" role="tab" aria-controls="settingsPanel-offense" aria-selected="false" tabindex="-1" data-settings-tab="offense">Рой и поджигатель</button>
+                <button type="button" id="settingsTab-offense" role="tab" aria-controls="settingsPanel-offense" aria-selected="false" tabindex="-1" data-settings-tab="offense">Поджигатель</button>
                 <button type="button" id="settingsTab-electric" role="tab" aria-controls="settingsPanel-electric" aria-selected="false" tabindex="-1" data-settings-tab="electric">Цепная молния</button>
                 <button type="button" id="settingsTab-support" role="tab" aria-controls="settingsPanel-support" aria-selected="false" tabindex="-1" data-settings-tab="support">Лечение, кофе и реанимация</button>
                 <button type="button" id="settingsTab-cold" role="tab" aria-controls="settingsPanel-cold" aria-selected="false" tabindex="-1" data-settings-tab="cold">Замедление и мороз</button>
@@ -276,7 +322,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <option value="players">Игроки</option>
                 <option value="dash">Стамина и дэш</option>
                 <option value="pickups">Предметы и улучшения</option>
-                <option value="offense">Рой и поджигатель</option>
+                <option value="offense">Поджигатель</option>
                 <option value="electric">Цепная молния</option>
                 <option value="support">Лечение, кофе и реанимация</option>
                 <option value="cold">Замедление и мороз</option>
@@ -317,25 +363,26 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
               <legend>❤️ Предметы и улучшения</legend>
               <div class="settings-grid">
                 <label for="settingHeartLifetime">Сердечко лежит на карте (с)<input id="settingHeartLifetime" type="number" min="0.1" max="300" step="any" required></label>
+                <label for="settingHeartHealWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Сердечки: хил за волну (×)<input id="settingHeartHealWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingHeartInterval">Сердечко каждые (с)<input id="settingHeartInterval" type="number" min="0.1" max="300" step="any" required></label>
                 <label for="settingUpgradeMin">Улучшения: интервал от (с)<input id="settingUpgradeMin" type="number" min="0.1" max="300" step="any" required></label>
                 <label for="settingUpgradeMax">Улучшения: интервал до (с)<input id="settingUpgradeMax" type="number" min="0.1" max="300" step="any" required></label>
-                <label for="settingShieldDuration">🛡️ Длительность щита (с)<input id="settingShieldDuration" type="number" min="0.1" max="120" step="any" required></label>
-                <label for="settingShieldRadius">Радиус щита (ед.)<input id="settingShieldRadius" type="number" min="1" max="80" step="any" required></label>
                 <label for="settingEyeLaserDps">👁️ Лазеры: урон (ХП/с)<input id="settingEyeLaserDps" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingEyeLaserDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Лазеры игрока: урон за волну (×)<input id="settingEyeLaserDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingEyeLaserDuration">👁️ Длительность лазеров (с)<input id="settingEyeLaserDuration" type="number" min="0.1" max="120" step="any" required></label>
                 <label for="settingNukeDamage">💣 Урон ядерки (% макс. ХП)<input id="settingNukeDamage" type="number" min="0" max="100" step="any" required></label>
+                <label for="settingNukeDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Ядерка: урон за волну (×)<input id="settingNukeDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
               </div>
-              <p style="margin: 10px 0 0; font-size: 12px">❤️ +1 ХП до максимума. 🛡️ Клинки уничтожают стрелы Тимура и вопросы Жукова. 👁️ Удерживайте ЛКМ для луча. 💣 Удар по ближайшему уязвимому боссу. Сердечки исчезают через заданное время (по умолчанию 3 с), улучшения — через 30 с. Новый тип оружия заменяет предыдущий.</p>
+              <p style="margin: 10px 0 0; font-size: 12px">❤️ +1 ХП на первой волне, до максимума. 🛡️ Клинки уничтожают стрелы Тимура и вопросы Жукова. 👁️ Удерживайте ЛКМ для луча. 💣 Удар по ближайшему уязвимому боссу. Сердечки исчезают через заданное время (по умолчанию 3 с), улучшения — через 30 с. Новый тип оружия заменяет предыдущий.</p>
             </fieldset>
             <fieldset id="settingsPanel-offense" role="tabpanel" aria-labelledby="settingsTab-offense" data-settings-category="offense" hidden>
-              <legend>Рой и поджигатель</legend>
+              <legend>Поджигатель</legend>
               <div class="settings-grid">
-                <label for="settingSwarmDuration">🦟 Длительность роя (с)<input id="settingSwarmDuration" type="number" min="0.1" max="120" step="any" required></label>
-                <label for="settingSwarmDamageMultiplier">Урон спутников (× основного)<input id="settingSwarmDamageMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingFireDuration">🔥 Длительность огненных атак (с)<input id="settingFireDuration" type="number" min="0.1" max="120" step="any" required></label>
                 <label for="settingFireDamage">Урон огненного снаряда<input id="settingFireDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingFireDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Огненный снаряд: урон за волну (×)<input id="settingFireDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingBurnDps">Горение (ХП/с)<input id="settingBurnDps" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingBurnDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Горение: урон за волну (×)<input id="settingBurnDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingBurnDuration">Горение после попадания (с)<input id="settingBurnDuration" type="number" min="0.1" max="60" step="any" required></label>
               </div>
               <p style="font-size:12px">Два спутника повторяют выбранное оружие. Огонь заменяет тип атаки и обновляет горение; горение не складывается. Урон снарядов спутников округляется вверх.</p>
@@ -345,7 +392,9 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
               <div class="settings-grid">
                 <label for="settingLightningDuration">⚡ Длительность молнии (с)<input id="settingLightningDuration" type="number" min="0.1" max="120" step="any" required></label>
                 <label for="settingLightningDps">Урон луча (ХП/с)<input id="settingLightningDps" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingLightningDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Молния: урон за волну (×)<input id="settingLightningDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingLightningChainDamage">Урон дополнительного разряда<input id="settingLightningChainDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingLightningChainDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Разряд молнии: урон за волну (×)<input id="settingLightningChainDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingLightningChainInterval">Пауза между разрядами (с)<input id="settingLightningChainInterval" type="number" min="0.1" max="10" step="any" required></label>
                 <label for="settingLightningChainRadius">Радиус перескока (ед.)<input id="settingLightningChainRadius" type="number" min="1" max="100" step="any" required></label>
               </div>
@@ -357,12 +406,14 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingHealingCloudDuration">💚 Длительность облака (с)<input id="settingHealingCloudDuration" type="number" min="0.1" max="120" step="any" required></label>
                 <label for="settingHealingCloudRadius">Радиус лечебного облака (ед.)<input id="settingHealingCloudRadius" type="number" min="1" max="80" step="any" required></label>
                 <label for="settingHealingCloudRegen">Лечение облаком (ХП/с)<input id="settingHealingCloudRegen" type="number" min="0" max="100" step="any" required></label>
+                <label for="settingHealingCloudHealWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Лечебное облако: хил за волну (×)<input id="settingHealingCloudHealWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingCoffeeDuration">☕ Длительность кофе (с)<input id="settingCoffeeDuration" type="number" min="0.1" max="120" step="any" required></label>
                 <label for="settingCoffeeRegenBonus">Бонус регенерации стамины (%)<input id="settingCoffeeRegenBonus" type="number" min="0" max="1000" step="any" required></label>
                 <label for="settingReviveHp">🩺 ХП после реанимации<input id="settingReviveHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingReviveHealWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Реанимация: хил за волну (×)<input id="settingReviveHealWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingReviveDropWeight">Вес выпадения реанимации<input id="settingReviveDropWeight" type="number" min="0" max="10" step="any" required></label>
               </div>
-              <p style="font-size:12px">Облако лечит по половине сердца, исходя из заданной скорости. Несколько облаков не усиливают лечение. Кофе сразу восполняет стамину. Реанимация мгновенная: случайный погибший подключённый союзник с заданными ХП; вес 0 отключает её появление, остальные улучшения имеют вес 1. Больше вес — чаще появляется.</p>
+              <p style="font-size:12px">Базовое лечение облака — порциями по половине сердца. Их величина растёт с множителем волны. Несколько облаков не усиливают лечение. Кофе сразу восполняет стамину. Реанимация мгновенная: случайный погибший подключённый союзник с заданными ХП; вес 0 отключает её появление, остальные улучшения имеют вес 1. Больше вес — чаще появляется.</p>
             </fieldset>
             <fieldset id="settingsPanel-cold" role="tabpanel" aria-labelledby="settingsTab-cold" data-settings-category="cold" hidden>
               <legend>Замедление и мороз</legend>
@@ -371,6 +422,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingTimeSlowPercent">Замедление времени (%)<input id="settingTimeSlowPercent" type="number" min="0" max="99" step="any" required></label>
                 <label for="settingCryoDuration">❄️ Длительность криолятора (с)<input id="settingCryoDuration" type="number" min="0.1" max="120" step="any" required></label>
                 <label for="settingCryoDps">Урон морозом (ХП/с)<input id="settingCryoDps" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingCryoDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Криолятор: урон за волну (×)<input id="settingCryoDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingCryoSlowPercent">Замедление босса морозом (%)<input id="settingCryoSlowPercent" type="number" min="0" max="99" step="any" required></label>
                 <label for="settingCryoSlowDuration">Холод после последнего попадания (с)<input id="settingCryoSlowDuration" type="number" min="0.1" max="60" step="any" required></label>
               </div>
@@ -403,6 +455,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingZhukovSpeed">Скорость Жукова (ед./с)<input id="settingZhukovSpeed" type="number" min="0" max="200" step="any" required></label>
                 <label for="settingZhukovBookRadius">Радиус методички (ед.)<input id="settingZhukovBookRadius" type="number" min="1" max="80" step="any" required></label>
                 <label for="settingZhukovBookDamage">Урон методички<input id="settingZhukovBookDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingZhukovBookDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Методичка: урон за волну (×)<input id="settingZhukovBookDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingZhukovStun">Стан методички (с)<input id="settingZhukovStun" type="number" min="0" max="5" step="any" required></label>
                 <label for="settingZhukovBookCooldown">Пауза между ударами (с)<input id="settingZhukovBookCooldown" type="number" min="0.1" max="30" step="any" required></label>
                 <label for="settingZhukovStage">Длительность состояния (с)<input id="settingZhukovStage" type="number" min="1" max="300" step="any" required></label>
@@ -410,8 +463,10 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingZhukovQuestionInterval">Интервал вопросов (с)<input id="settingZhukovQuestionInterval" type="number" min="0.2" max="10" step="any" required></label>
                 <label for="settingZhukovQuestionSpeed">Скорость вопросов (ед./с)<input id="settingZhukovQuestionSpeed" type="number" min="1" max="100" step="any" required></label>
                 <label for="settingZhukovQuestionDamage">Урон вопросов<input id="settingZhukovQuestionDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingZhukovQuestionDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Вопросы Java: урон за волну (×)<input id="settingZhukovQuestionDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingZhukovRicochet">Скорость рикошета (×)<input id="settingZhukovRicochet" type="number" min="1" max="10" step="any" required></label>
                 <label for="settingZhukovKeyboardDamage">Урон клавиатуры<input id="settingZhukovKeyboardDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingZhukovKeyboardDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Клавиатура: урон за волну (×)<input id="settingZhukovKeyboardDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
               </div>
               <p style="font-size:12px">Подготовка: погоня и методичка со станом. Собес: log.info(), sout и рикошеты вопросов. Между состояниями — короткие анимации без урона.</p>
             </fieldset>
@@ -421,14 +476,17 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingMentorHp">MENTOR HP на игрока<input id="settingMentorHp" type="number" min="1" max="10000" step="1" required></label>
                 <label for="settingMentorMoneyRadius">💸 Радиус высасывания (ед.)<input id="settingMentorMoneyRadius" type="number" min="1" max="80" step="any" required></label>
                 <label for="settingMentorMoneyRate">💸 Скорость высасывания (💸/с на игрока)<input id="settingMentorMoneyRate" type="number" min="0" max="10" step="any" required></label>
+                <label for="settingMentorMoneyDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Высасывание денег: урон за волну (×)<input id="settingMentorMoneyDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingMentorBeamThickness">Толщина лучей (ед.)<input id="settingMentorBeamThickness" type="number" min="1" max="20" step="any" required></label>
                 <label for="settingMentorBeamWarning">Проекция лучей (с)<input id="settingMentorBeamWarning" type="number" min="0.1" max="10" step="any" required></label>
                 <label for="settingMentorBeamDuration">Длительность лучей (с)<input id="settingMentorBeamDuration" type="number" min="0.1" max="30" step="any" required></label>
                 <label for="settingMentorBeamCooldown">Пауза после лучей (с)<input id="settingMentorBeamCooldown" type="number" min="0" max="60" step="any" required></label>
                 <label for="settingMentorBeamDamage">Урон лучей ментора<input id="settingMentorBeamDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingMentorBeamDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Лучи IT MENTOR: урон за волну (×)<input id="settingMentorBeamDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingMentorTorpedoInterval">Интервал торпед (с)<input id="settingMentorTorpedoInterval" type="number" min="0.1" max="60" step="any" required></label>
                 <label for="settingMentorTorpedoSpeed">Скорость торпед (ед./с)<input id="settingMentorTorpedoSpeed" type="number" min="1" max="200" step="any" required></label>
                 <label for="settingMentorTorpedoDamage">Урон торпед<input id="settingMentorTorpedoDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingMentorTorpedoDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Торпеды IT MENTOR: урон за волну (×)<input id="settingMentorTorpedoDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
               </div>
               <p style="font-size:12px">Лучи на ¼, ½ и ¾ арены: проекция → атака → пауза. Толщина 2 ед. = 2 столбца или 1 строка. Залп из 8 торпед при 80%, 60%, 40% и 20% ХП.</p>
             </fieldset>
@@ -436,10 +494,15 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
               <legend>Урон по игрокам</legend>
               <div class="settings-grid">
                 <label for="settingArrowDamage">Arrow damage<input id="settingArrowDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingArrowDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Стрелы: урон за волну (×)<input id="settingArrowDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingTongueDamage">Tongue damage<input id="settingTongueDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingTongueDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Язык: урон за волну (×)<input id="settingTongueDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingMouthDamage">Mouth damage<input id="settingMouthDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingMouthDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Укус: урон за волну (×)<input id="settingMouthDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingLaserDamage">Урон лазеров Bruno<input id="settingLaserDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingLaserDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Лазеры Bruno: урон за волну (×)<input id="settingLaserDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingTurnstileDamage">Урон турникетов<input id="settingTurnstileDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingTurnstileDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Турникеты: урон за волну (×)<input id="settingTurnstileDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
               </div>
             </fieldset>
             <fieldset id="settingsPanel-arrows" role="tabpanel" aria-labelledby="settingsTab-arrows" data-settings-category="arrows" hidden>
@@ -474,6 +537,13 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
       </div>
     </div>
   </div>
+  <section id="skillBar" aria-label="Способности персонажа" hidden>
+    <div class="hero-summary"><strong id="heroClass"></strong><pre id="heroPortrait" aria-hidden="true">._q0p_.
+'=(_)='</pre><small id="heroSkillStatus"></small></div>
+    <div id="skillPassive" class="skill" tabindex="0"><span class="skill-symbol"></span><span class="skill-name"></span><span class="skill-state"></span></div>
+    <button id="skillQ" class="skill" type="button"><kbd>Q</kbd><span class="skill-symbol"></span><span class="skill-name"></span><span class="skill-state"></span></button>
+    <button id="skillE" class="skill" type="button"><kbd>E</kbd><span class="skill-symbol"></span><span class="skill-name"></span><span class="skill-state"></span></button>
+  </section>
   <div id="status" role="status"></div>
 </main>
 <div id="pad" aria-label="Movement controls">
@@ -631,10 +701,28 @@ let sentDx = 0, sentDy = 0;
 let nextAttackAt = 0;
 let settingsPending = false;
 const SETTING_FIELDS = {
-  shield_radius: "settingShieldRadius",
+  eye_laser_damage_wave_multiplier: "settingEyeLaserDamageWaveMultiplier",
+  fire_damage_wave_multiplier: "settingFireDamageWaveMultiplier",
+  burn_damage_wave_multiplier: "settingBurnDamageWaveMultiplier",
+  lightning_damage_wave_multiplier: "settingLightningDamageWaveMultiplier",
+  lightning_chain_damage_wave_multiplier: "settingLightningChainDamageWaveMultiplier",
+  cryo_damage_wave_multiplier: "settingCryoDamageWaveMultiplier",
+  nuke_damage_wave_multiplier: "settingNukeDamageWaveMultiplier",
+  heart_heal_wave_multiplier: "settingHeartHealWaveMultiplier",
+  healing_cloud_heal_wave_multiplier: "settingHealingCloudHealWaveMultiplier",
+  revive_heal_wave_multiplier: "settingReviveHealWaveMultiplier",
+  arrow_damage_wave_multiplier: "settingArrowDamageWaveMultiplier",
+  tongue_damage_wave_multiplier: "settingTongueDamageWaveMultiplier",
+  mouth_damage_wave_multiplier: "settingMouthDamageWaveMultiplier",
+  laser_damage_wave_multiplier: "settingLaserDamageWaveMultiplier",
+  turnstile_damage_wave_multiplier: "settingTurnstileDamageWaveMultiplier",
+  mentor_beam_damage_wave_multiplier: "settingMentorBeamDamageWaveMultiplier",
+  mentor_torpedo_damage_wave_multiplier: "settingMentorTorpedoDamageWaveMultiplier",
+  mentor_money_damage_wave_multiplier: "settingMentorMoneyDamageWaveMultiplier",
+  zhukov_book_damage_wave_multiplier: "settingZhukovBookDamageWaveMultiplier",
+  zhukov_question_damage_wave_multiplier: "settingZhukovQuestionDamageWaveMultiplier",
+  zhukov_keyboard_damage_wave_multiplier: "settingZhukovKeyboardDamageWaveMultiplier",
   heart_lifetime: "settingHeartLifetime",
-  swarm_duration: "settingSwarmDuration",
-  swarm_damage_multiplier: "settingSwarmDamageMultiplier",
   fire_duration: "settingFireDuration",
   fire_damage: "settingFireDamage",
   burn_dps: "settingBurnDps",
@@ -658,7 +746,7 @@ const SETTING_FIELDS = {
   cryo_slow_percent: "settingCryoSlowPercent",
   cryo_slow_duration: "settingCryoSlowDuration",
   heart_spawn_interval: "settingHeartInterval", upgrade_spawn_min: "settingUpgradeMin", upgrade_spawn_max: "settingUpgradeMax",
-  shield_duration: "settingShieldDuration", eye_laser_dps: "settingEyeLaserDps",
+  eye_laser_dps: "settingEyeLaserDps",
   eye_laser_duration: "settingEyeLaserDuration", nuke_damage_percent: "settingNukeDamage",
   zhukov_obstacle_count: "settingZhukovObstacles", zhukov_hp: "settingZhukovHp", zhukov_speed: "settingZhukovSpeed", zhukov_book_radius: "settingZhukovBookRadius",
   zhukov_book_damage: "settingZhukovBookDamage", zhukov_stun_duration: "settingZhukovStun",
@@ -917,11 +1005,16 @@ function connect(name) {
           sentDx = sentDy = 0;
         }
       }
-      state = message; stateReceivedAt = performance.now(); updateUi();
+      const oldCooldown = state?.players.find(p => p.id === myId)?.attack_cooldown;
+      state = message; stateReceivedAt = performance.now();
+      if (oldCooldown !== state.players.find(p => p.id === myId)?.attack_cooldown) nextAttackAt = 0;
+      updateUi();
       roomMusic.sync(state.music, `${roomCode}:${state.round}`);
       if (state.phase === "playing") syncInput();
     } else if (message.t === "settings_result") {
       settingsResult(message);
+    } else if (message.t === "class_result") {
+      $("classMessage").textContent = message.ok ? "Класс выбран. До старта его можно сменить." : "Класс можно менять только между матчами.";
     } else if (message.t === "error") {
       roomMusic.stop();
       fatal = true;
@@ -999,7 +1092,7 @@ function attack(target) {
   }
   if (laserIntent) { send({t: "fire", active: false}); laserIntent = false; nextAttackAt = 0; }
   if (now < nextAttackAt) return;
-  if (send({t: "attack", x: target.x, y: target.y})) nextAttackAt = now + state.settings.attack_cooldown * 1000;
+  if (send({t: "attack", x: target.x, y: target.y})) nextAttackAt = now + (me.attack_cooldown ?? state.settings.attack_cooldown) * 1000;
 }
 canvas.addEventListener("pointermove", event => {
   aim = pointerAim(event, canvas.getBoundingClientRect());
@@ -1028,7 +1121,7 @@ canvas.addEventListener("lostpointercapture", event => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopFiring(); });
 function dash() {
   const me = state?.players.find(p => p.id === myId);
-  if (state?.phase !== "playing" || !me?.alive || me.stunned || me.dashing || me.stamina < state.settings.dash_cost) return;
+  if (state?.phase !== "playing" || !me?.alive || me.stunned || me.dashing || me.stamina < (me.dash_cost ?? state.settings.dash_cost)) return;
   syncInput();
   send({t: "dash"});
 }
@@ -1043,6 +1136,11 @@ function syncInput() {
 const KEYS = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" };
 addEventListener("keydown", event => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName) || $("play").hidden) return;
+  if (event.code === "KeyQ" || event.code === "KeyE") {
+    event.preventDefault();
+    if (!event.repeat) useSkill(event.code === "KeyQ" ? "q" : "e");
+    return;
+  }
   if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
     event.preventDefault();
     if (!event.repeat) dash();
@@ -1081,6 +1179,70 @@ $("attackBtn").addEventListener("pointerdown", event => {
 });
 $("attackBtn").addEventListener("lostpointercapture", () => stopFiring());
 $("dashBtn").addEventListener("click", dash);
+function useSkill(key) {
+  const me = state?.players.find(p => p.id === myId);
+  if (state?.phase !== "playing" || !me?.alive || me.stunned || !me.skills || me.skills[key + "_cooldown"] > 0) return;
+  if (me.class_id === "queen" && key === "e" && me.skills.brood === 0) return;
+  send({t: "skill", key, ...(aim ? {x: aim.x, y: aim.y} : {})});
+}
+$("skillQ").addEventListener("click", () => useSkill("q"));
+$("skillE").addEventListener("click", () => useSkill("e"));
+let nextClassAimAt = 0;
+canvas.addEventListener("pointermove", () => {
+  const me = state?.players.find(p => p.id === myId), now = performance.now();
+  if (state?.phase !== "playing" || !me?.alive || me.stunned || !aim || now < nextClassAimAt) return;
+  if (me.class_id === "queen" || me.class_id === "armored" && me.skills?.q_remaining > 0) {
+    send({t: "aim", x: aim.x, y: aim.y}); nextClassAimAt = now + 100;
+  }
+});
+function updateClassUi(me) {
+  const hero = state.classes?.find(c => c.id === me?.class_id);
+  const editable = ["lobby", "round_over", "match_over"].includes(state.phase);
+  $("skillBar").hidden = !hero || editable;
+  if (!hero) return;
+  // Keep focused controls stable while server snapshots arrive at 30 Hz.
+  if (!$("classChoices").children.length) {
+    for (const entry of state.classes) {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "class-choice"; button.dataset.classId = entry.id;
+      const name = document.createElement("strong"); name.textContent = entry.name;
+      const role = document.createElement("small"); role.textContent = entry.role;
+      button.append(name, role);
+      button.addEventListener("click", () => {
+        if (send({t: "class", class_id: entry.id})) $("classMessage").textContent = "Выбор отправлен…";
+      });
+      $("classChoices").append(button);
+    }
+  }
+  for (const button of $("classChoices").children) {
+    button.disabled = !editable;
+    button.setAttribute("aria-pressed", String(button.dataset.classId === hero.id));
+  }
+  if ($("classDescription").dataset.classId !== hero.id) {
+    $("classDescription").dataset.classId = hero.id;
+    $("classDescription").replaceChildren(...hero.skills.map(skill => {
+      const p = document.createElement("p"), strong = document.createElement("strong");
+      strong.textContent = `${skill.key === "passive" ? "Пассивно" : skill.key.toUpperCase()} · ${skill.name}. `;
+      p.append(strong, document.createTextNode(skill.description)); return p;
+    }));
+  }
+  $("heroClass").textContent = hero.name;
+  $("heroSkillStatus").textContent = state.phase === "cutscene" ? "Пауза · таймеры заморожены" : me.stunned ? "Оглушение" : !me.alive ? "Ожидание возрождения" : hero.role;
+  for (let i = 0; i < hero.skills.length; i++) {
+    const skill = hero.skills[i], el = $(i === 0 ? "skillPassive" : i === 1 ? "skillQ" : "skillE");
+    el.title = skill.description;
+    el.setAttribute("aria-label", `${skill.name}. ${skill.description}`);
+    el.querySelector(".skill-symbol").textContent = skill.symbol;
+    el.querySelector(".skill-name").textContent = skill.name;
+    const cooldown = me.skills?.[skill.key + "_cooldown"] || 0;
+    const active = me.skills?.[skill.key + "_remaining"] || 0;
+    let status = i === 0 ? me.skills?.passive : active > 0 ? `${Math.ceil(active)}с · КД ${Math.ceil(cooldown)}с` : cooldown > 0 ? `${Math.ceil(cooldown)}с` : "Готово";
+    if (hero.id === "queen" && skill.key === "e" && me.skills?.defending) status = `${me.skills.charges} зарядов · ${Math.ceil(active)}с`;
+    el.querySelector(".skill-state").textContent = status || "—";
+    el.classList.toggle("active", active > 0);
+    if (i > 0) el.disabled = state.phase !== "playing" || !me.alive || me.stunned || cooldown > 0 || hero.id === "queen" && skill.key === "e" && !me.skills?.brood;
+  }
+}
 let settingsCategory = "general";
 function selectSettingsCategory(category, focusTab = false) {
   const panels = [...document.querySelectorAll("[data-settings-category]")];
@@ -1225,6 +1387,7 @@ function renderMatchResults() {
 function updateUi() {
   renderMatchResults();
   const me = state.players.find(p => p.id === myId);
+  updateClassUi(me);
   $("staminaBar").hidden = !me;
   if (me) {
     $("staminaValue").textContent = `${Math.floor(me.stamina)} / ${me.max_stamina}`;
@@ -1267,7 +1430,8 @@ function updateUi() {
     const racing = ["countdown", "playing", "cutscene", "round_over"].includes(state.phase);
     el.className = "score" + ((racing && !p.alive) || !p.connected ? " out" : "");
     el.style.color = playerColor(p.color);
-    el.textContent = p.name + (p.id === myId ? " (you)" : "") + (p.id === state.host ? " ★" : "");
+    const className = state.classes?.find(c => c.id === p.class_id)?.name;
+    el.textContent = p.name + (p.id === myId ? " (you)" : "") + (p.id === state.host ? " ★" : "") + (className ? ` · ${className}` : "");
     const hearts = document.createElement("span");
     hearts.className = "hearts";
     hearts.textContent = " " + healthText(p);
@@ -1295,9 +1459,10 @@ function updateUi() {
   if (config.boss_type === "mentor") $("settingsSummary").textContent = `IT MENTOR · ${config.mentor_hp} HP на игрока · Лучи: толщина ${config.mentor_beam_thickness} ед., проекция ${config.mentor_beam_warning}с, атака ${config.mentor_beam_duration}с, пауза ${config.mentor_beam_cooldown}с, урон ${config.mentor_beam_damage} · Торпеды: каждые ${config.mentor_torpedo_interval}с, скорость ${config.mentor_torpedo_speed}, урон ${config.mentor_torpedo_damage} · Players ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с · Скорость игрока ${config.player_speed} · Дэш ${config.dash_cost} / ${config.stamina_max}`;
   if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · Препятствий ${config.zhukov_obstacle_count} · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
-  $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 🛡️ ${config.shield_duration}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
+  $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent += ` · 💸 Радиус ${config.mentor_money_radius} ед., ${config.mentor_money_rate} 💸/с на игрока, −½ сердца за 💸 (0 💸/с — выключено)`;
-  $("settingsSummary").textContent += ` · Сердечко живёт ${config.heart_lifetime}с · Щит: радиус ${config.shield_radius} · Рой ${config.swarm_duration}с, урон ×${config.swarm_damage_multiplier} · Огонь ${config.fire_duration}с, снаряд ${config.fire_damage}, горение ${config.burn_dps}/с на ${config.burn_duration}с · Молния ${config.lightning_duration}с, ${config.lightning_dps}/с, разряд ${config.lightning_chain_damage} каждые ${config.lightning_chain_interval}с в радиусе ${config.lightning_chain_radius} · Облако ${config.healing_cloud_duration}с, ${config.healing_cloud_regen} ХП/с, радиус ${config.healing_cloud_radius} · Время ${config.time_slow_duration}с, −${config.time_slow_percent}% · Кофе ${config.coffee_duration}с, +${config.coffee_regen_bonus}% регена · Реанимация ${config.revive_hp} ХП, вес ${config.revive_drop_weight} · Мороз ${config.cryo_duration}с, ${config.cryo_dps}/с, −${config.cryo_slow_percent}% на ${config.cryo_slow_duration}с`;
+  $("settingsSummary").textContent += ` · Сердечко живёт ${config.heart_lifetime}с · Огонь ${config.fire_duration}с, снаряд ${config.fire_damage}, горение ${config.burn_dps}/с на ${config.burn_duration}с · Молния ${config.lightning_duration}с, ${config.lightning_dps}/с, разряд ${config.lightning_chain_damage} каждые ${config.lightning_chain_interval}с в радиусе ${config.lightning_chain_radius} · Облако ${config.healing_cloud_duration}с, ${config.healing_cloud_regen} ХП/с, радиус ${config.healing_cloud_radius} · Время ${config.time_slow_duration}с, −${config.time_slow_percent}% · Кофе ${config.coffee_duration}с, +${config.coffee_regen_bonus}% регена · Реанимация ${config.revive_hp} ХП, вес ${config.revive_drop_weight} · Мороз ${config.cryo_duration}с, ${config.cryo_dps}/с, −${config.cryo_slow_percent}% на ${config.cryo_slow_duration}с`;
+  $("settingsSummary").textContent += " · Рост по волнам: " + [["Лазеры игрока", config.eye_laser_damage_wave_multiplier],["Огненный снаряд", config.fire_damage_wave_multiplier],["Горение", config.burn_damage_wave_multiplier],["Молния", config.lightning_damage_wave_multiplier],["Разряд молнии", config.lightning_chain_damage_wave_multiplier],["Криолятор", config.cryo_damage_wave_multiplier],["Ядерка", config.nuke_damage_wave_multiplier],["Сердечки", config.heart_heal_wave_multiplier],["Лечебное облако", config.healing_cloud_heal_wave_multiplier],["Реанимация", config.revive_heal_wave_multiplier],["Стрелы", config.arrow_damage_wave_multiplier],["Язык", config.tongue_damage_wave_multiplier],["Укус", config.mouth_damage_wave_multiplier],["Лазеры Bruno", config.laser_damage_wave_multiplier],["Турникеты", config.turnstile_damage_wave_multiplier],["Лучи IT MENTOR", config.mentor_beam_damage_wave_multiplier],["Торпеды IT MENTOR", config.mentor_torpedo_damage_wave_multiplier],["Высасывание денег", config.mentor_money_damage_wave_multiplier],["Методичка", config.zhukov_book_damage_wave_multiplier],["Вопросы Java", config.zhukov_question_damage_wave_multiplier],["Клавиатура", config.zhukov_keyboard_damage_wave_multiplier]].map(([label, value]) => label + " ×" + value).join(", ");
   if (showPanel) {
     const defeated = state.phase === "round_over";
     const over = defeated || state.phase === "match_over";
@@ -1626,19 +1791,20 @@ function drawEffectLabel(label, x, y) {
   ctx.fillText(label, x * cw, Math.min(H - 1, y) * ch);
   ctx.restore();
 }
-function drawShield(player) {
-  const x = Math.floor(player.x) + 3, y = Math.floor(player.y) + 2;
-  const radius = state.shield_radius || 11;
-  const phase = (state.effect_time || 0) * 4;
-  // The dotted boundary shows exactly the server's circular interception area.
-  for (let i = 0; i < 32; i++) {
-    const angle = i * Math.PI / 16;
-    put("·", x + Math.cos(angle) * radius, y + Math.sin(angle) * radius / 2, "#155e75");
+function drawClassEffects(player) {
+  const s = player.skills;
+  if (!s) return;
+  for (const [x, y] of s.barrier || []) put("#", x, y, "#7dd3fc");
+  if (s.chitin || s.guard_remaining > 0) {
+    put(s.chitin ? "[" : "{", player.x - 1, player.y + 1, "#a7f3d0");
+    put(s.chitin ? "]" : "}", player.x + 7, player.y + 1, "#a7f3d0");
   }
-  for (let i = 0; i < 4; i++) {
-    const angle = phase + i * Math.PI / 2;
-    put(["/", "|", "\\", "-"][Math.floor(angle / (Math.PI / 4)) % 4],
-      x + Math.cos(angle) * radius, y + Math.sin(angle) * radius / 2, "#67e8f9");
+  if (s.defending) {
+    for (let i = 0; i < 48; i++) {
+      const angle = i * Math.PI / 24;
+      put("·", player.x + 2.5 + Math.cos(angle) * 12, player.y + 1.5 + Math.sin(angle) * 6, "#c4b5fd");
+    }
+    drawEffectLabel(s.charges + " зарядов", player.x + 3, player.y + 6);
   }
 }
 function drawNuke(effect) {
@@ -1724,7 +1890,7 @@ function frame(now) {
     (!state.players.find(p => p.id === myId)?.effects?.some(effect => ["eye_laser", "lightning", "cryo"].includes(effect.id)) && now < nextAttackAt);
   const me = state.players.find(p => p.id === myId);
   $("dashBtn").disabled = state.phase !== "playing" || !me?.alive || me.stunned ||
-    me.dashing || me.stamina < state.settings.dash_cost;
+    me.dashing || me.stamina < (me.dash_cost ?? state.settings.dash_cost);
   ctx.clearRect(0, 0, W * cw, H * ch);
   ctx.font = `${Math.min(cw / .6, ch)}px ${getComputedStyle(document.body).getPropertyValue("--mono")}`;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -1749,7 +1915,7 @@ function frame(now) {
   const solidZhukov = state.boss.type === "zhukov" && (state.zhukov?.state === "interview" || state.zhukov?.obstacles?.length);
   if (me?.alive && !me.stunned && state.phase === "playing" && !solidZhukov) {
     if (!predicted) predicted = { x: me.x, y: me.y };
-    predicted = predictMovement(predicted, me, sentDx, sentDy, dt, Math.max(0, (now - stateReceivedAt) / 1000 - dt), state.settings.player_speed);
+    predicted = predictMovement(predicted, me, sentDx, sentDy, dt, Math.max(0, (now - stateReceivedAt) / 1000 - dt), me.player_speed ?? state.settings.player_speed);
     const pull = Math.min(1, dt * 10);
     predicted.x += (me.x - predicted.x) * pull; predicted.y += (me.y - predicted.y) * pull;
   } else predicted = null;
@@ -1758,7 +1924,7 @@ function frame(now) {
     const pos = p.id === myId && predicted ? predicted : p;
     const col = Math.floor(pos.x), row = Math.floor(pos.y), color = p.dashing ? "#7dd3fc" : p.hit ? "#f87171" : playerColor(p.color);
     FLY.forEach((line, i) => put(line, col, row + i, color));
-    if (p.effects?.some(effect => effect.id === "shield")) drawShield(p);
+    drawClassEffects(p);
     drawCompanions(p);
     drawWeaponRays(p);
     if (p.dashing) {

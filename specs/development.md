@@ -45,6 +45,7 @@ node --test multiplayer/tests/test_shooting_client.cjs
 node --test multiplayer/tests/test_mentor_client.cjs
 node --test multiplayer/tests/test_zhukov_client.cjs
 node --test multiplayer/tests/test_waves_client.cjs
+node --test multiplayer/tests/test_classes_client.cjs
 ```
 
 На Linux/macOS команда pytest такая же с `.venv/bin/python`.
@@ -62,6 +63,7 @@ node --test multiplayer/tests/test_waves_client.cjs
 | Жуков: методичка, стан, вопросы, лечение и финал | `test_zhukov.py`, `test_zhukov_client.cjs`, `test_shooting_client.cjs` |
 | Настраиваемая скорость и предсказание движения | `test_settings.py`, `test_movement_client.cjs` |
 | HP и укусы | `test_health.py`, `test_mouth.py` |
+| Выбор класса, Q/E, хитин, выводок, перехваты и изоляция команд | `test_classes.py`, `test_classes_client.cjs`; браузер: лобби, пауза, возобновление, рестарт и узкий экран |
 | Стамина, длительность и защита дэша | `test_dash.py` |
 | Порог 50%, первый Bruno, паузы | `test_bruno.py` |
 | Слежение лазеров, луч до границы, лазерные таймеры | `test_bruno_lasers.py` |
@@ -69,9 +71,10 @@ node --test multiplayer/tests/test_waves_client.cjs
 | Поглощение, восстановление, финал и сброс | `test_final_phase.py` |
 | Настройки, границы и синхронизация | `test_settings.py` |
 | Категории настроек и проверка скрытого поля | `test_mentor_client.cjs`; браузер на компьютере и узком экране |
-| Предметы, лечение, клинки, DPS луча, ядерка и каталог улучшений | `test_pickups.py`, `test_shooting_client.cjs` |
-| Рой, огонь, молния, облако, кофе, реанимация, время, мороз и трёхсекундные сердечки | `test_upgrade_expansion.py`, `test_shooting_client.cjs` |
+| Предметы, лечение, DPS луча, ядерка и каталог улучшений | `test_pickups.py`, `test_shooting_client.cjs` |
+| Огонь, молния, облако, кофе, реанимация, время, мороз и трёхсекундные сердечки | `test_upgrade_expansion.py`, `test_shooting_client.cjs` |
 | Ручной повтор после поражения | `test_defeat_menu.py` |
+| Рост урона/лечения за волну и перехват турникетов молнией | `test_wave_combat_scaling.py`, `test_turnstiles.py`, `test_shooting_client.cjs` |
 | Статистика матча, авторство урона, время жизни и общий экран результата | `test_match_results.py`, `test_waves_client.cjs` |
 | Каталог, перемешивание, часы и личная громкость | `test_music.py`, `test_music_client.cjs` |
 
@@ -133,7 +136,8 @@ node --test multiplayer/tests/test_waves_client.cjs
 окно закрывается; HUD, катсцена и возобновление боя остаются рабочими.
 
 Для предметов временно сократи интервалы до 0,5–1 с и отключи урон опасностей.
-Проверь значки ❤️/🛡️/👁️/💣, подбор, таймеры HUD, вращение клинков и лучи из глаз.
+Проверь значки ❤️/👁️/💣, подбор, таймеры HUD и лучи из глаз.
+Щит и рой не выпадают; их классовые механики проверяются отдельно.
 Перейди в катсцену: таймеры и вращение должны замереть, луч погаснуть; после
 возобновления для стрельбы нужно новое нажатие. При полном здоровье сердечко
 остаётся для союзника. Проверь удержание луча и его остановку при отпускании

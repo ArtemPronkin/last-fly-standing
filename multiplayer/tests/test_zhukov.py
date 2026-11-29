@@ -562,16 +562,17 @@ def test_fire_projectile_only_burns_and_credits_boss_after_clearing_obstacle():
 
 
 @pytest.mark.parametrize("weapon", ["lightning", "cryo"])
-def test_new_beams_and_swarm_stop_at_obstacles(weapon):
+def test_queen_beams_stop_at_obstacles_without_companion_duplication(weapon):
     game, (player,) = fighting()
     game.man_x, game.man_y = 100, 20
     game.zhukov_obstacles = [{"x": 40, "y": 20, "w": 19, "h": 20, "label": "Skillbox", "style": 0}]
     player.x, player.y = 10, 26
     player.effects[weapon] = g.Effect(game.elapsed + 10)
-    player.effects["swarm"] = g.Effect(game.elapsed + 10)
+    player.class_id = "queen"
+    player.skills.brood = 7
     assert game.set_fire(player.id, True, 180, 27)
     rays = game._player_laser_rays(player)
-    assert len(rays) == 3
+    assert len(rays) == 1
     assert all(end[0] == pytest.approx(40) and target is None for _, end, target in rays)
     game.tick(.2)
     assert game.boss_hp == game.boss_max_hp and player.damage_dealt == 0

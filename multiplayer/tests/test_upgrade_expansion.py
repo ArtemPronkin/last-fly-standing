@@ -54,34 +54,6 @@ def test_hearts_really_expire_at_three_seconds_and_lifetime_is_configurable():
     assert not game.pickups.items
 
 
-def test_swarm_fires_three_parallel_owned_shots_and_expires():
-    game, player, _ = fighting(swarm_duration=.2, swarm_damage_multiplier=2)
-    grant(game, player, "swarm")
-    assert len(game.snapshot()["players"][0]["companions"]) == 2
-    assert game.attack(player.id, 200, 22)
-    assert len(game.balls) == 3
-    assert [ball.damage for ball in game.balls] == [1, 2, 2]
-    assert all(ball.owner_id == player.id for ball in game.balls)
-    assert len({(ball.vx, ball.vy) for ball in game.balls}) == 1
-    game.tick(.21)
-    assert not game.snapshot()["players"][0]["companions"]
-
-
-@pytest.mark.parametrize("weapon", ["eye_laser", "lightning", "cryo"])
-def test_swarm_duplicates_continuous_weapons_and_credits_owner(weapon):
-    game, player, _ = fighting(lightning_chain_damage=0)
-    game.man_x, game.man_y = 70, 10
-    grant(game, player, "swarm")
-    grant(game, player, weapon)
-    before = game.boss_hp
-    for _ in range(20):
-        game.set_fire(player.id, True, 80, 22)
-        game.tick(.05)
-    dps = getattr(game.settings, {"eye_laser": "eye_laser_dps", "lightning": "lightning_dps", "cryo": "cryo_dps"}[weapon])
-    assert before - game.boss_hp == pytest.approx(dps * 3, abs=1)
-    assert player.damage_dealt == before - game.boss_hp
-
-
 def test_fire_changes_projectile_and_refreshes_burning_without_stacking():
     game, player, _ = fighting(burn_dps=4, burn_duration=1)
     grant(game, player, "fire")
@@ -113,12 +85,12 @@ def test_burning_survives_owner_death_but_cannot_cross_a_cutscene():
     assert player.damage_dealt == 2
 
 
-def test_new_weapon_replaces_previous_one_but_keeps_support_and_swarm():
+def test_new_weapon_replaces_previous_one_but_keeps_support():
     game, player, _ = fighting(cryo_duration=.1)
-    for kind in ("swarm", "shield", "coffee", "fire", "cryo"):
+    for kind in ("coffee", "fire", "cryo"):
         grant(game, player, kind)
     assert "fire" not in player.effects and "cryo" in player.effects
-    assert {"swarm", "shield", "coffee"} <= player.effects.keys()
+    assert {"coffee"} <= player.effects.keys()
     game.tick(.11)
     assert game._weapon_kind(player) == "normal"
 
@@ -336,7 +308,7 @@ def test_chain_jumps_to_second_final_boss_only_within_configured_range():
 
 def test_effects_and_shared_timers_freeze_in_scenes_and_reset_on_new_wave():
     game, player, _ = fighting()
-    for kind in ("swarm", "coffee", "healing_cloud", "time_slow", "lightning"):
+    for kind in ("coffee", "healing_cloud", "time_slow", "lightning"):
         grant(game, player, kind)
     remaining = {key: effect.expires_at - game.elapsed for key, effect in player.effects.items()}
     slow = game.pickups.slow_until - game.elapsed
