@@ -22,7 +22,8 @@ ZHUKOV_OBSTACLE_LABELS = ("Яндекс.Практикум", "Skillbox", "Java �
 ZHUKOV_INTERVIEW_LABELS = ("Интервьюер", "Рекрутер", "Project Maneger")
 ZHUKOV_OBSTACLE_W, ZHUKOV_OBSTACLE_H = 19, 5
 ZHUKOV_OBSTACLE_SLOTS = tuple((x, y) for x in (4, 65, 115, 180) for y in (10, 21, 40, 53))
-ZHUKOV_BUILDING_SPEED = 8.0  # Screen units per second.
+ZHUKOV_OBSTACLE_SPEED = 8.0  # Screen units per second.
+ZHUKOV_CRATE_MIN_Y = 10.0
 ZHUKOV_BUILDING_MIN_Y = 11.0  # Keep buildings and their labels clear of the HUD.
 ZHUKOV_ORBIT_RADIUS = 40.0
 ZHUKOV_ORBIT_SPEED = 0.12
@@ -970,7 +971,7 @@ class Game:
             self.zhukov_obstacles = [{"x": x, "y": max(y, ZHUKOV_BUILDING_MIN_Y) if i % 2 else y, "w": ZHUKOV_OBSTACLE_W,
                                       "h": ZHUKOV_OBSTACLE_H,
                                       "label": self.rng.choice(ZHUKOV_OBSTACLE_LABELS), "style": i % 2,
-                                      "angle": self.rng.uniform(0, math.tau) if i % 2 else 0.0,
+                                      "angle": self.rng.uniform(0, math.tau),
                                       "orbit": 0.0}
                                      for i, (x, y) in enumerate(slots)]
         self.phase = COUNTDOWN
@@ -1487,9 +1488,8 @@ class Game:
         if self.zhukov_state == "interview":
             cx, cy = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
             for obstacle in self.zhukov_obstacles:
-                if obstacle["style"]:
-                    obstacle["orbit"] = math.atan2((obstacle["y"] + obstacle["h"] / 2 - cy) * 2,
-                                                   obstacle["x"] + obstacle["w"] / 2 - cx)
+                obstacle["orbit"] = math.atan2((obstacle["y"] + obstacle["h"] / 2 - cy) * 2,
+                                               obstacle["x"] + obstacle["w"] / 2 - cx)
             for player in self.alive():
                 self._separate_zhukov_fly(player)
         self.zhukov_contacts.clear()
@@ -1711,21 +1711,19 @@ class Game:
         self.zhukov_waypoint = (x, y)
         return self.zhukov_waypoint
 
-    def _move_zhukov_buildings(self, dt: float) -> None:
+    def _move_zhukov_obstacles(self, dt: float) -> None:
         boss = (self.man_x, self.man_y, ZHUKOV_W, ZHUKOV_H)
-        for index, building in enumerate(self.zhukov_obstacles):
-            if not building["style"]:
-                continue
-            x, y, width, height = (building[k] for k in ("x", "y", "w", "h"))
-            speed = ZHUKOV_BUILDING_SPEED * self._world_slow()
+        for index, obstacle in enumerate(self.zhukov_obstacles):
+            x, y, width, height = (obstacle[k] for k in ("x", "y", "w", "h"))
+            speed = ZHUKOV_OBSTACLE_SPEED * self._world_slow()
             if self.zhukov_state == "interview":
-                building["orbit"] = building.get("orbit", 0.0) + ZHUKOV_ORBIT_SPEED * dt * self._world_slow()
-                angle = building["orbit"]
+                obstacle["orbit"] = obstacle.get("orbit", 0.0) + ZHUKOV_ORBIT_SPEED * dt * self._world_slow()
+                angle = obstacle["orbit"]
                 target = (self.man_x + ZHUKOV_W / 2 + math.cos(angle) * ZHUKOV_ORBIT_RADIUS - width / 2,
                           self.man_y + ZHUKOV_H / 2 + math.sin(angle) * ZHUKOV_ORBIT_RADIUS / 2 - height / 2)
                 nx, ny = chase_point((x, y), target, speed, dt)
             else:
-                angle = building.get("angle", 0.0)
+                angle = obstacle.get("angle", 0.0)
                 nx, ny = x + math.cos(angle) * speed * dt, y + math.sin(angle) * speed * dt / 2
             attached = [p for p in self.alive() if p.learning_building == index and
                         p.learning_until > self.elapsed - dt + 1e-9]
@@ -1735,7 +1733,7 @@ class Game:
             blockers.extend((p.x, p.y, FLY_W, FLY_H, ("player", p.id))
                             for p in self.alive() if p not in attached)
             new_x, new_y, contacts = move_solid_rect(x, y, width, height, nx - x, ny - y, blockers)
-            new_y = max(ZHUKOV_BUILDING_MIN_Y, new_y)
+            new_y = max(ZHUKOV_BUILDING_MIN_Y if obstacle["style"] else ZHUKOV_CRATE_MIN_Y, new_y)
             # A carried fly cannot be pushed through a wall, another obstacle,
             # or the solid interview portrait.
             for player in attached:
@@ -1748,7 +1746,7 @@ class Game:
                 new_x, new_y = x + px - player.x, y + py - player.y
             caught = []
             for kind, ident in contacts:
-                if kind != "player":
+                if kind != "player" or not obstacle["style"]:
                     continue
                 player = self.players[ident]
                 fly_rect = (player.x, player.y, FLY_W, FLY_H)
@@ -1767,7 +1765,7 @@ class Game:
                     _, py, _ = move_solid_rect(player.x, player.y, FLY_W, FLY_H, 0, new_y - y, fly_blockers)
                     new_y = y + py - player.y
                 caught.append((player, horizontal_contact and will_learn))
-            building["x"], building["y"] = new_x, new_y
+            obstacle["x"], obstacle["y"] = new_x, new_y
             for player in attached:
                 player.x += new_x - x
                 player.y += new_y - y
@@ -1782,12 +1780,12 @@ class Game:
             if self.zhukov_state == "preparation":
                 # Pick a fresh random direction on contact; arena edges reflect.
                 if contacts:
-                    building["angle"] = self.rng.uniform(0, math.tau)
+                    obstacle["angle"] = self.rng.uniform(0, math.tau)
                 elif abs(new_x - nx) > 1e-8 or abs(new_y - ny) > 1e-8:
                     vx, vy = math.cos(angle), math.sin(angle)
                     if abs(new_x - nx) > 1e-8: vx = -vx
                     if abs(new_y - ny) > 1e-8: vy = -vy
-                    building["angle"] = math.atan2(vy, vx)
+                    obstacle["angle"] = math.atan2(vy, vx)
 
     def _tick_zhukov(self, dt: float) -> None:
         if not self.alive() or self.boss_hp <= 0:
@@ -1815,7 +1813,7 @@ class Game:
                 self.zhukov_waypoint = None
             self.man_moving = travel > 1e-9
             self.walk_distance += travel
-        self._move_zhukov_buildings(dt)
+        self._move_zhukov_obstacles(dt)
         contacts = {i for i, o in enumerate(self.zhukov_obstacles)
                     if solid_rects_touch((self.man_x, self.man_y, ZHUKOV_W, ZHUKOV_H),
                                          (o["x"], o["y"], o["w"], o["h"]))}
@@ -1823,7 +1821,10 @@ class Game:
             self.zhukov_boost_until = self.elapsed + ZHUKOV_BOOST_SECONDS
             self.zhukov_book_cooldown = min(self.zhukov_book_cooldown,
                                             self.settings.zhukov_book_cooldown * ZHUKOV_BOOST_COOLDOWN)
-        self.zhukov_contacts = contacts
+        # A moving object can leave the contact point before the end of a tick.
+        # Retain the swept contact for one step so Zhukov can steer around it
+        # and does not refresh the boost on every frame of the same encounter.
+        self.zhukov_contacts = contacts | self._zhukov_step_contacts
         self._move_flies(dt)
         for player in self.alive():
             player.learning_contacts.intersection_update(

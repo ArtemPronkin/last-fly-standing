@@ -601,30 +601,40 @@ def obstacle(x, y, style=1, angle=0):
             "style": style, "angle": angle, "orbit": 0.0}
 
 
-def test_buildings_move_but_boxes_and_cutscenes_stay_still():
+def test_crates_and_buildings_move_and_freeze_during_cutscenes():
     game, (player,) = fighting(zhukov_stage_duration=300)
     player.x, player.y = 150, 2
     game.zhukov_obstacles = [obstacle(10, 10, 0), obstacle(30, 45, 1)]
     game.tick(.5)
     box, building = game.zhukov_obstacles
-    assert (box["x"], box["y"]) == (10, 10)
+    assert (box["x"], box["y"]) == pytest.approx((14, 10))
     assert building["x"] == pytest.approx(34)
     assert building["y"] == pytest.approx(45)
     game._begin_scene("zhukov_drink")
-    position = building["x"], building["y"]
+    positions = [(o["x"], o["y"]) for o in game.zhukov_obstacles]
     game.tick(1)
-    assert (building["x"], building["y"]) == position
+    assert [(o["x"], o["y"]) for o in game.zhukov_obstacles] == positions
 
 
-def test_buildings_reflect_below_hud_without_clipping_their_label():
+def test_single_crate_gets_a_random_direction_and_moves_in_a_real_wave():
+    game, _ = fighting(zhukov_obstacle_count=1, zhukov_stage_duration=300)
+    crate = game.zhukov_obstacles[0]
+    assert crate["style"] == 0 and crate["angle"] != 0
+    start = crate["x"], crate["y"]
+    game.tick(.1)
+    assert (crate["x"], crate["y"]) != start
+
+
+@pytest.mark.parametrize("style,min_y", [(0, g.ZHUKOV_CRATE_MIN_Y), (1, g.ZHUKOV_BUILDING_MIN_Y)])
+def test_obstacles_reflect_below_hud_without_clipping_labels(style, min_y):
     game, (player,) = fighting(zhukov_stage_duration=300)
     player.x, player.y = 150, 50
-    game.zhukov_obstacles = [obstacle(20, g.ZHUKOV_BUILDING_MIN_Y, angle=-math.pi / 2)]
+    game.zhukov_obstacles = [obstacle(20, min_y, style=style, angle=-math.pi / 2)]
     game.tick(g.TICK)
-    building = game.zhukov_obstacles[0]
-    assert building["y"] == g.ZHUKOV_BUILDING_MIN_Y
+    moving = game.zhukov_obstacles[0]
+    assert moving["y"] == min_y
     game.tick(.5)
-    assert building["y"] > g.ZHUKOV_BUILDING_MIN_Y
+    assert moving["y"] > min_y
 
 
 def test_building_contact_sticks_fly_for_one_second_then_releases_it():
@@ -686,8 +696,19 @@ def test_box_blocks_fly_without_starting_learning():
     player.x, player.y = 30, 25
     game.set_input(player.id, 1, 0)
     game.tick(.2)
-    assert player.x == pytest.approx(33)
+    assert player.x == pytest.approx(game.zhukov_obstacles[0]["x"] - g.FLY_W)
     assert player.learning_until == 0
+
+
+def test_moving_crate_stops_at_fly_without_starting_learning():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    game.man_x, game.man_y = 100, 5
+    crate = obstacle(30, 40, style=0)
+    game.zhukov_obstacles = [crate]
+    player.x, player.y = 50, 40
+    game.tick(.3)
+    assert crate["x"] + crate["w"] <= player.x + 1e-8
+    assert player.learning_until == 0 and player.learning_building is None
 
 
 def test_zhukov_collides_with_obstacle_gains_temporary_boost_and_faster_attacks():
@@ -697,7 +718,9 @@ def test_zhukov_collides_with_obstacle_gains_temporary_boost_and_faster_attacks(
     game.zhukov_obstacles = [obstacle(80, 25, 0)]
     game.zhukov_book_cooldown = 1.5
     game.tick(.25)
-    assert game.man_x <= 80 - g.ZHUKOV_W + 1e-8
+    crate = game.zhukov_obstacles[0]
+    assert (game.man_x + g.ZHUKOV_W <= crate["x"] + 1e-8 or game.man_x >= crate["x"] + crate["w"] - 1e-8 or
+            game.man_y + g.ZHUKOV_H <= crate["y"] + 1e-8 or game.man_y >= crate["y"] + crate["h"] - 1e-8)
     assert game.zhukov_boost_until > game.elapsed
     assert game.zhukov_book_cooldown <= game.settings.zhukov_book_cooldown * g.ZHUKOV_BOOST_COOLDOWN
     # Contact is not refreshed indefinitely while the boss remains touching.
@@ -737,7 +760,7 @@ def test_attached_fly_is_not_carried_through_another_obstacle():
     player.x, player.y = 49, 30
     game._teach_fly(player, 0, game.elapsed)
     game.tick(1)
-    assert player.x + g.FLY_W <= 58 + 1e-8
+    assert player.x + g.FLY_W <= game.zhukov_obstacles[1]["x"] + 1e-8
     assert game.zhukov_obstacles[0]["x"] + 19 <= player.x + 1e-8
 
 
@@ -788,9 +811,10 @@ def test_interview_buildings_change_labels_approach_and_orbit_without_crossing_b
     assert [o["label"] for o in game.snapshot()["zhukov"]["obstacles"]] == original
 
 
-def test_moving_building_catches_shot_between_frames():
+@pytest.mark.parametrize("style", [0, 1])
+def test_moving_obstacle_catches_shot_between_frames(style):
     game, _ = fighting()
-    game.zhukov_obstacles = [obstacle(40, 35)]
+    game.zhukov_obstacles = [obstacle(40, 35, style)]
     game.balls = [g.Ball(50, 27, 0, 0, 0)]
     game._move_balls(.1, previous_obstacles=[(40, 15)])
     assert not game.balls
@@ -819,18 +843,22 @@ def test_zhukov_walks_around_a_box_instead_of_remaining_stuck():
     game.zhukov_obstacles = [obstacle(80, 25, 0)]
     for _ in range(90):
         game.tick(g.TICK)
-        assert not (game.man_x < 99 and game.man_x + g.ZHUKOV_W > 80 and
-                    game.man_y < 30 and game.man_y + g.ZHUKOV_H > 25)
-    assert game.man_x > 99
+        crate = game.zhukov_obstacles[0]
+        assert not (game.man_x < crate["x"] + crate["w"] and game.man_x + g.ZHUKOV_W > crate["x"] and
+                    game.man_y < crate["y"] + crate["h"] and game.man_y + g.ZHUKOV_H > crate["y"])
+    assert game.man_x > crate["x"] + crate["w"]
 
 
-def test_building_reaches_and_follows_interview_orbit():
+@pytest.mark.parametrize("style", [0, 1])
+def test_obstacle_reaches_and_follows_interview_orbit(style):
     game, (player,) = fighting(zhukov_stage_duration=300)
     player.x, player.y = 0, 0
-    game.zhukov_obstacles = [obstacle(4, 30)]
+    game.zhukov_obstacles = [obstacle(4, 30, style)]
     game.zhukov_heal_from = game.boss_hp
     game._begin_scene("zhukov_drink")
     game.tick(g.DRINK_SECONDS)
+    if style == 0:
+        assert game.snapshot()["zhukov"]["obstacles"][0]["label"] == "Skillbox"
     game.tick(20)
     building = game.zhukov_obstacles[0]
     dx = building["x"] + building["w"] / 2 - game.man_x - g.ZHUKOV_W / 2
