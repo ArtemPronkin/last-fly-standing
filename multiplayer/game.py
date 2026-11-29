@@ -3454,7 +3454,7 @@ class Game(FlyClassRules, ProgressionRules):
                 if self.elapsed + 1e-9 >= bruno.next_hit:
                     bruno.next_hit = self.elapsed + 1.0
                     if self.boss_hp > 0:
-                        self._heal_krios(self.settings.laser_damage)
+                        self._heal_krios(max(1, round(self.settings.laser_damage * 2)))
                 if bruno.laser_timer <= 1e-9:
                     bruno.laser_state = "idle"
             if -BRUNO_W - 4 < bruno.x < W + 4 and -BRUNO_H - 4 < bruno.y < H + 4:

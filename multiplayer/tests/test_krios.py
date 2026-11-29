@@ -354,6 +354,37 @@ def test_healing_projectiles_are_fast():
     assert math.hypot(gift.x - 10, (gift.y - 30) * 2) > 1.8
 
 
+def test_gift_healing_percentages_are_increased():
+    game, _ = fighting(krios_hp=100)
+    game.boss_hp = 50
+    game.krios_gifts = [KriosGift(game.man_x + g.KRIOS_W / 2,
+                                  game.man_y + g.KRIOS_H / 2,
+                                  "draft", game.elapsed)]
+    game.tick(.02)
+    assert game.boss_hp == 54
+    game.krios_phase = 2
+    game.krios_gifts = [KriosGift(game.man_x + g.KRIOS_W / 2,
+                                  game.man_y + g.KRIOS_H / 2,
+                                  "money", game.elapsed)]
+    game.tick(.02)
+    assert game.boss_hp == 59
+
+
+def test_bruno_laser_heals_two_by_default():
+    game, _ = fighting(krios_bruno_interval=3)
+    game.krios_phase = 5
+    game.krios_bruno_timer = .01
+    game.tick(.02)
+    bruno = game.krios_brunos[0]
+    bruno.laser_state = "warning"
+    bruno.laser_timer = .01
+    bruno.fired = True
+    game.boss_hp = 10
+    game.tick(.02)
+    game.tick(.05)
+    assert game.boss_hp == 12
+
+
 def test_phase_five_shield_blocks_the_shielded_side():
     game, _ = fighting()
     game.krios_phase = 5

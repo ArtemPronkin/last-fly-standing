@@ -185,7 +185,7 @@ GUITAR_HOP = .3
 GIFT_SPEED = 48.0
 GIFT_LIFETIME = 20.0
 GIFT_INTERVAL = 4.0
-GIFT_HEAL = {"draft": .02, "job": .03, "money": .03}
+GIFT_HEAL = {"draft": .04, "job": .05, "money": .05}
 KRIOS_BRUNO_HP = 6
 SHIELD_SWITCH = 3.0
 
