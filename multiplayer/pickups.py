@@ -32,6 +32,7 @@ class Upgrade:
     icon: str
     duration_setting: str = ""
     encounters: tuple[str, ...] = ()
+    duration: float = 0.0
 
     def available(self, game):
         return not self.encounters or game.boss_type in self.encounters
@@ -54,6 +55,11 @@ class Heart(Upgrade):
 
 class Shield(Upgrade):
     pass
+
+
+class Umbrella(Upgrade):
+    def available(self, game):
+        return game.boss_type == "timur" and game.bruno_active and game.bruno_hp > 0
 
 
 class EyeLasers(Upgrade):
@@ -111,6 +117,7 @@ UPGRADES = {
     "shield": Shield("Щит", "🛡️", "shield_duration", ("timur", "zhukov")),
     "eye_laser": EyeLasers("Лазеры из глаз", "👁️", "eye_laser_duration"),
     "nuke": Nuke("Ядерка", "💣"),
+    "umbrella": Umbrella("Зонтик", "☂️", duration=15.0),
 }
 
 
@@ -167,8 +174,10 @@ class PickupSystem:
                     continue
                 if game.phase != "playing":
                     return
-                if upgrade.duration_setting:
-                    player.effects[item.kind] = Effect(game.elapsed + getattr(game.settings, upgrade.duration_setting))
+                duration = (getattr(game.settings, upgrade.duration_setting)
+                            if upgrade.duration_setting else upgrade.duration)
+                if duration:
+                    player.effects[item.kind] = Effect(game.elapsed + duration)
                 game._post(f"{player.name}: {upgrade.icon} {upgrade.name}")
                 if game.phase != "playing":
                     return

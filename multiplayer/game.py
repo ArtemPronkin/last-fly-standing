@@ -1117,7 +1117,10 @@ class Game:
             angle = abs((b - a + math.pi) % (2 * math.pi) - math.pi)
             beam_travel = max(beam_travel, math.hypot(W, H * 2) * angle)
         for p in self.alive():
-            if p.id in self.bruno_laser_hit_players or p.dash_remaining > 0:
+            umbrella = p.effects.get("umbrella")
+            # This step ends at an effect boundary; protection lasts throughout it.
+            if (p.id in self.bruno_laser_hit_players or p.dash_remaining > 0 or
+                    (umbrella is not None and umbrella.expires_at >= self.elapsed - 1e-9)):
                 continue
             x, y = previous.get(p.id, (p.x, p.y))
             # Sample simultaneous player and beam movement at sub-cell spacing.
