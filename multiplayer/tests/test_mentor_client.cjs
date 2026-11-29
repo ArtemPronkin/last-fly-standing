@@ -54,7 +54,7 @@ test("settings form sends the boss selector as a string and numeric settings as 
   elements.settingsForm = {reportValidity: () => true, addEventListener: (_, fn) => events.submit = fn};
   elements.settingsStatus = {};
   const context = vm.createContext({SETTING_FIELDS: fields, $: id => elements[id], state: {host: 1, phase: "lobby"},
-    myId: 1, settingsPending: false, updateUi() {}, send: message => { messages.push(message); return true; }});
+    myId: 1, settingsPending: false, validateSettings: () => true, updateUi() {}, send: message => { messages.push(message); return true; }});
   const handler = html.slice(html.indexOf('$("settingsForm").addEventListener("submit"'), html.indexOf('$("copyBtn").addEventListener'));
   vm.runInContext(handler, context);
   events.submit({preventDefault() {}});
@@ -85,6 +85,27 @@ test("money aura matches screen-unit radius and each particle flies towards ment
   assert.equal(particles[0].x, 30);
   assert.equal(particles[1].x, 40);
   assert.equal(particles[1].y, 25);
+});
+
+test("saving reveals the first invalid field even when its category is hidden", () => {
+  const selected = [], reported = [];
+  const elements = {
+    hp: {validity: {valid: true}},
+    laser: {validity: {valid: false}, closest: () => ({dataset: {settingsCategory: "pickups"}}),
+      reportValidity: () => reported.push("laser")},
+    damage: {validity: {valid: false}, closest: () => ({dataset: {settingsCategory: "damage"}}),
+      reportValidity: () => reported.push("damage")},
+  };
+  const validate = vm.runInNewContext(html.slice(html.indexOf("function validateSettings("),
+    html.indexOf("function closeSettings(")) + ";validateSettings", {
+    SETTING_FIELDS: {player_hp: "hp", eye_laser_dps: "laser", arrow_damage: "damage"},
+    $: id => elements[id], selectSettingsCategory: category => selected.push(category),
+  });
+  assert.equal(validate(), false);
+  assert.deepEqual(selected, ["pickups"]);
+  assert.deepEqual(reported, ["laser"]);
+  elements.laser.validity.valid = elements.damage.validity.valid = true;
+  assert.equal(validate(), true);
 });
 
 test("health labels preserve half hearts in HUD and on canvas without rounding", () => {

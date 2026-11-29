@@ -91,7 +91,7 @@ class EyeLasers(Upgrade):
             damage = math.floor(credit + 1e-9)
             effect.credit[target] = max(0.0, credit - damage)
             if damage:
-                game._damage_boss(target, damage)
+                game._damage_boss(target, damage, player.id)
                 game._resolve_round()
                 if game.phase != "playing":
                     return
@@ -106,7 +106,7 @@ class Nuke(Upgrade):
         target, (bx, by, maximum) = min(targets.items(), key=lambda item:
             math.hypot(item[1][0] - x, (item[1][1] - y) * 2))
         game.pickups.explosions.append({"x": bx, "y": by, "until": game.elapsed + .8})
-        game._damage_boss(target, math.ceil(maximum * game.settings.nuke_damage_percent / 100))
+        game._damage_boss(target, math.ceil(maximum * game.settings.nuke_damage_percent / 100), player.id)
         game._resolve_round()
         return True
 

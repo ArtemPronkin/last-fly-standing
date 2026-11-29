@@ -369,6 +369,9 @@ class Player:
     effects: dict[str, Effect] = field(default_factory=dict)
     fire_until: float = 0.0
     fire_aim: tuple[float, float] = (0.0, 0.0)
+    damage_dealt: int = 0
+    survival_time: float = 0.0
+    participated: bool = False
 
     def touches(self, col: int, row: int) -> bool:
         r = row - int(self.y)
@@ -389,6 +392,7 @@ class Ball:
     vx: float
     vy: float
     color: int
+    owner_id: int | None = None
 
 
 @dataclass
@@ -525,6 +529,7 @@ class Game:
         self.round = 0
         self.wave = 0
         self.waves_cleared = 0
+        self.match_results: dict | None = None
         self.rotation = WaveRotation()
         self.message = ""
         self.feed = ""
@@ -693,7 +698,7 @@ class Game:
         if distance <= 1e-9:
             return False
         self.balls.append(Ball(float(x), float(y), BALL_SPEED * to_x / distance,
-                               BALL_SPEED * to_y / distance, p.color))
+                               BALL_SPEED * to_y / distance, p.color, p.id))
         p.next_attack_at = self.elapsed + self.settings.attack_cooldown
         return True
 
@@ -780,6 +785,11 @@ class Game:
 
     def _begin_round(self) -> None:
         self.round += 1
+        self.match_results = None
+        for player in self.players.values():
+            player.damage_dealt = 0
+            player.survival_time = 0.0
+            player.participated = False
         self.wave = self.waves_cleared = 0
         self.rotation = WaveRotation()
         self._begin_wave(new_match=True)
@@ -810,6 +820,7 @@ class Game:
         for side, group in enumerate((racers[::2], racers[1::2])):
             for i, p in enumerate(group):
                 p.alive = True
+                p.participated = True
                 p.hp = p.max_hp
                 p.x = ((boss_start_x + width + W - FLY_W) / 2 if side == 0
                        else (boss_start_x - FLY_W) / 2)
@@ -903,6 +914,15 @@ class Game:
             p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
 
     def _end_defeat(self) -> None:
+        if self.match_results is None:
+            rows = [{"id": p.id, "name": p.name, "color": p.color,
+                     "damage": p.damage_dealt, "survival_time": round(p.survival_time, 3)}
+                    for p in self.players.values() if p.participated]
+            self.match_results = {
+                "waves_cleared": self.waves_cleared,
+                "damage_ranking": sorted(rows, key=lambda row: (-row["damage"], row["id"])),
+                "survival_ranking": sorted(rows, key=lambda row: (-row["survival_time"], row["id"])),
+            }
         self._stop_pickups()
         self.message = "All flies are down!"
         self.scene = ""
@@ -1231,6 +1251,8 @@ class Game:
             if self.timer <= 1e-9:
                 self.phase = PLAYING
         elif self.phase == PLAYING:
+            for player in self.alive():
+                player.survival_time += max(0.0, dt)
             self.elapsed += dt
             self.sad = max(0.0, self.sad - dt)
             self.gulp = max(0.0, self.gulp - dt)
@@ -1820,10 +1842,13 @@ class Game:
             targets["bruno"] = (self.bruno_x + BRUNO_W / 2, self.bruno_y + BRUNO_H / 2, self.bruno_max_hp)
         return targets
 
-    def _damage_boss(self, target: str, amount: int) -> None:
+    def _damage_boss(self, target: str, amount: int, source_id: int | None = None) -> None:
         """All player weapons share vulnerability and one-shot scene transitions."""
         if self.phase != PLAYING or amount <= 0 or target not in self._vulnerable_bosses():
             return
+        source = self.players.get(source_id)
+        if source is not None and source.participated:
+            source.damage_dealt += min(amount, self.bruno_hp if target == "bruno" else self.boss_hp)
         if target == "bruno":
             self.bruno_hp = max(0, self.bruno_hp - amount)
             self.bruno_hit = .12
@@ -1933,7 +1958,7 @@ class Game:
             if hits:
                 target = min(hits, key=lambda hit: hit[0])[1]
                 if target is not None:
-                    self._damage_boss(target, 1)
+                    self._damage_boss(target, 1, ball.owner_id)
                     if self.phase != PLAYING:
                         return
             elif 0 <= new_x < W and 0 <= new_y < H:
@@ -2251,6 +2276,10 @@ class Game:
             "round": self.round,
             "wave": self.wave,
             "waves_cleared": self.waves_cleared,
+            "match_results": {"waves_cleared": self.match_results["waves_cleared"],
+                              "damage_ranking": [dict(row) for row in self.match_results["damage_ranking"]],
+                              "survival_ranking": [dict(row) for row in self.match_results["survival_ranking"]]}
+                             if self.match_results is not None else None,
             "encounters": [{"id": key, "name": boss.name} for key, boss in ENCOUNTERS.items()],
             "music": {"playing": self.phase in (COUNTDOWN, PLAYING, CUTSCENE),
                       "position": round(self.music_elapsed, 3), "seed": self.music_seed},

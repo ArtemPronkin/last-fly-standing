@@ -7,9 +7,9 @@ const html = fs.readFileSync(path.join(__dirname, "../static/index.html"), "utf8
 
 function setup() {
   const elements = {};
-  const element = () => ({textContent: "", hidden: false, style: {}, options: [],
-    setAttribute() {}, append() {}, classList: {toggle() {}},
-    replaceChildren(...children) { this.options = children; }});
+  const element = () => ({textContent: "", hidden: false, style: {}, options: [], children: [],
+    setAttribute() {}, append(...children) { this.children.push(...children); }, classList: {toggle() {}},
+    replaceChildren(...children) { this.options = this.children = children; }});
   const $ = id => elements[id] ||= element();
   $("settingsForm").hidden = true;
   const state = {phase: "playing", wave: 5, waves_cleared: 4, host: 1, timer: 3,
@@ -67,4 +67,26 @@ test("Zhukov death scene promises next wave in endless mode", () => {
   state.settings.boss_type = "zhukov";
   update();
   assert.match($("status").textContent, /Конец боя через 3с/);
+});
+
+test("defeat shows both server rankings, marks self and clears the panel for a new match", () => {
+  const {state, $, update} = setup();
+  const first = {id: 1, name: "Fly", color: 0, damage: 14, survival_time: 65.34};
+  const second = {id: 2, name: "<img>Guest", color: 1, damage: 9, survival_time: 125.1};
+  state.phase = "round_over";
+  state.match_results = {waves_cleared: 4, damage_ranking: [first, second], survival_ranking: [second, first]};
+  update();
+  assert.equal($("matchResults").hidden, false);
+  assert.equal($("resultsWaves").textContent, "4");
+  const damage = $("damageRanking").children, survival = $("survivalRanking").children;
+  assert.deepEqual(damage[0].children.map(el => el.textContent), ["1", "Fly (вы)", "14"]);
+  assert.equal(damage[0].className, "ranking-me");
+  assert.equal(damage[1].children[1].textContent, "<img>Guest");
+  assert.deepEqual(survival[0].children.map(el => el.textContent), ["1", "<img>Guest", "2:05.1"]);
+  assert.equal(survival[1].children[2].textContent, "1:05.3");
+  update();
+  assert.equal($("damageRanking").children, damage, "unchanged snapshots keep the table DOM");
+  state.phase = "countdown"; state.match_results = null;
+  update();
+  assert.equal($("matchResults").hidden, true);
 });

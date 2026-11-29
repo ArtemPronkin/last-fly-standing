@@ -531,6 +531,20 @@ def test_shot_prefers_obstacle_on_equal_contact_with_boss():
     assert game.boss_hp == game.boss_max_hp and not game.balls
 
 
+def test_shot_damage_is_credited_only_when_it_reaches_boss():
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 100, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    game.balls = [g.Ball(10, 27, 150, 0, 0, player.id)]
+    game._move_balls(1)
+    assert player.damage_dealt == 0 and game.boss_hp == game.boss_max_hp
+
+    game.zhukov_obstacles.clear()
+    game.balls = [g.Ball(10, 27, 150, 0, 0, player.id)]
+    game._move_balls(1)
+    assert player.damage_dealt == 1 and game.boss_hp == game.boss_max_hp - 1
+
+
 def test_eye_lasers_stop_at_obstacle_and_do_not_damage_boss_behind_it():
     game, (player,) = fighting(eye_laser_dps=20)
     game.man_x, game.man_y = 100, 20
