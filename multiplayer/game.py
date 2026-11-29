@@ -199,6 +199,21 @@ ENCOUNTERS = {
 
 @dataclass(frozen=True)
 class RoomSettings:
+    weak_spot_duration: float = 10
+    weak_spot_mark_duration: float = 4
+    weak_spot_bonus: float = 50
+    ghost_duration: float = 5
+    decoy_duration: float = 6
+    decoy_blast_radius: float = 18
+    last_chance_duration: float = 15
+    last_chance_damage_multiplier: float = 5
+    last_chance_attack_multiplier: float = 2
+    mutation_duration: float = 12
+    mutation_angle: float = 25
+    mutation_damage_multiplier: float = .5
+    rewind_duration: float = 30
+    rewind_seconds: float = 3
+    rewind_grace: float = 1
     ace_run_duration: float = 2
     ace_run_attack_bonus: float = 40
     ace_boost_duration: float = 4
@@ -536,6 +551,9 @@ class Player:
     participated: bool = False
     class_id: str = "ace"
     skills: ClassState = field(default_factory=ClassState)
+    rewind_history: list[tuple[float, float, float, float]] = field(default_factory=list)
+    rewind_until: float = 0
+    rewind_count: int = 0
 
     def touches(self, col: int, row: int) -> bool:
         r = row - int(self.y)
@@ -560,6 +578,9 @@ class Ball:
     kind: str = "normal"
     damage: float = 1
     overload: bool = False
+    mutated: bool = False
+    ignore_target: str | None = None
+    power: float = 1.0
 
 
 @dataclass
@@ -751,6 +772,7 @@ class Turnstile:
 class Game(FlyClassRules):
     def __init__(self, rng: random.Random | None = None):
         self.rng = rng or random.Random()
+        self._simulating_combat = False
         self.players: dict[int, Player] = {}
         self.next_id = 1
         self.host_id: int | None = None
@@ -772,6 +794,8 @@ class Game(FlyClassRules):
         self.pickups = PickupSystem(self)
         for player in self.players.values():
             player.effects.clear()
+            player.rewind_history.clear()
+            player.rewind_until = 0
             player.fire_until = 0.0
             player.learning_until = 0.0
             player.learning_building = None
@@ -975,21 +999,123 @@ class Game(FlyClassRules):
         kind = self._weapon_kind(p)
         damage = self.scaled_setting("fire_damage") if kind == "fire" else 1
         self.class_aim(pid, target_x, target_y)
-        origins = [((x, y), damage)]
-        if kind == "normal" and not self._queen_defending(p):
-            brood_damage = self.settings.queen_brood_damage * (
-                self.settings.queen_focus_damage_multiplier if p.skills.q_until > self.elapsed else 1)
-            origins.extend((position, brood_damage) for position in self._brood_positions(p))
-        for (sx, sy), shot_damage in origins:
+        origins = [((x, y), 1.0)]
+        if not self._queen_defending(p):
+            origins.extend((position, self._brood_power(p)) for position in self._brood_positions(p))
+        for (sx, sy), power in origins:
             self.balls.append(Ball(float(sx), float(sy), BALL_SPEED * to_x / distance,
                                    BALL_SPEED * to_y / distance, p.color, p.id, kind,
-                                   shot_damage, p.class_id == "ace" and p.skills.e_until > self.elapsed))
+                                   damage * power, p.class_id == "ace" and p.skills.e_until > self.elapsed,
+                                   power=power))
         p.next_attack_at = self.elapsed + self._class_attack_cooldown(p)
         return True
 
-    def _has_effect(self, player: Player, kind: str) -> bool:
+    def _has_effect(self, player: Player, kind: str, at: float | None = None) -> bool:
         effect = player.effects.get(kind)
-        return effect is not None and effect.expires_at > self.elapsed + 1e-9
+        return effect is not None and effect.expires_at > (self.elapsed if at is None else at) + 1e-9
+
+    def _protection_time(self):
+        return self._step_started_at if self._simulating_combat else self.elapsed
+
+    def _ghost_active(self, player):
+        return self._has_effect(player, "ghost", self._protection_time())
+
+    def _brood_power(self, player, at=None):
+        at = self.elapsed if at is None else at
+        return self.settings.queen_brood_damage * (
+            self.settings.queen_focus_damage_multiplier if player.skills.q_until > at + 1e-9 else 1)
+
+    def _mark_boss(self, player, target):
+        if self._has_effect(player, "weak_spot") and target in self._vulnerable_bosses():
+            self.pickups.marks[target] = self.elapsed + self.settings.weak_spot_mark_duration
+
+    def _last_chance_power(self, player):
+        if not player or not player.alive or not self._has_effect(player, "last_chance"):
+            return 1
+        if player.hp <= 1:
+            return self.settings.last_chance_damage_multiplier
+        missing = min(1, max(0, (player.max_hp - player.hp) / max(1, player.max_hp - 1)))
+        return 1 + missing * (self.settings.last_chance_damage_multiplier - 1)
+
+    def _attack_targets(self):
+        lures = [d for d in self.pickups.decoys if d.expires_at > self.elapsed + 1e-9
+                 and self.players[d.owner_id].alive and self.players[d.owner_id].connected]
+        return lures or self.alive()
+
+    def _attack_target(self, pid):
+        lures = [d for d in self._attack_targets() if d.id < 0]
+        direct = next((d for d in lures if d.id == pid), None)
+        if direct:
+            return direct
+        player = self.players.get(pid)
+        if player and player.alive and player.connected:
+            return next((d for d in lures if d.owner_id == pid), lures[0] if lures else player)
+        return None
+
+    def _explode_decoy(self, decoy):
+        x, y = decoy.center
+        radius = self.settings.decoy_blast_radius
+        for collection in (self.arrows, self.questions, self.torpedoes, self.krios_texts,
+                           self.krios_drones, self.krios_guitars, self.flying_keyboards):
+            for projectile in list(collection):
+                cells = projectile.cells(projectile.x, projectile.y) if isinstance(projectile, Arrow) else projectile.cells()
+                if any(math.hypot(c[0] + .5 - x, (c[1] + .5 - y) * 2) <= radius for c in cells):
+                    collection.remove(projectile)
+        self.pickups.decoy_blasts.append({"x": x, "y": y, "radius": radius, "until": self.elapsed + .5})
+
+    def _split_shot(self, player, target, x, y, vx, vy, damage, kind="normal", power=1):
+        if not player or not self._has_effect(player, "mutation") or target not in self._vulnerable_bosses():
+            return []
+        heading = math.atan2(vy * 2, vx)
+        return [Ball(x, y, math.cos(heading + sign * math.radians(self.settings.mutation_angle)) * BALL_SPEED,
+                     math.sin(heading + sign * math.radians(self.settings.mutation_angle)) * BALL_SPEED / 2,
+                     player.color, player.id, kind, damage * self.settings.mutation_damage_multiplier,
+                     mutated=True, ignore_target=target, power=power * self.settings.mutation_damage_multiplier)
+                for sign in (-1, 1)]
+
+    def _mutate_beam(self, player, effect, target):
+        key = "mutation_" + target
+        if not self._has_effect(player, "mutation") or effect.credit.get(key, 0) > self.elapsed + 1e-9:
+            return
+        effect.credit[key] = self.elapsed + .5
+        for rays, power in self._weapon_ray_groups(player):
+            for start, end, hit in rays:
+                if hit == target:
+                    self.balls.extend(self._split_shot(player, target, *end, end[0] - start[0], end[1] - start[1],
+                                                      power / len(rays)))
+
+    def _record_rewind(self, player):
+        if not self._has_effect(player, "rewind"):
+            player.rewind_history.clear()
+            return
+        history = player.rewind_history
+        history.append((self.elapsed, player.x, player.y, player.hp))
+        cutoff = self.elapsed - self.settings.rewind_seconds
+        while len(history) > 1 and history[1][0] <= cutoff:
+            history.pop(0)
+
+    def _try_rewind(self, player):
+        if not self._has_effect(player, "rewind", self._protection_time()) or not player.rewind_history:
+            return False
+        history = player.rewind_history
+        cutoff = self.elapsed - self.settings.rewind_seconds
+        old = next((entry for entry in reversed(history) if entry[0] <= cutoff), history[0])
+        points = [(entry[1], entry[2]) for entry in history[::max(1, len(history) // 12)]]
+        self.pickups.rewind_trails.append({"points": points, "color": player.color, "until": self.elapsed + .8})
+        _, player.x, player.y, hp = old
+        player.hp = min(player.max_hp, max(.000001, hp))
+        player.effects.pop("rewind", None)
+        player.rewind_history.clear()
+        player.rewind_until = self.elapsed + self.settings.rewind_grace
+        player.rewind_count += 1
+        player.dash_remaining = player.dash_vx = player.dash_vy = player.stunned_until = 0
+        player.learning_until = 0
+        player.learning_building = None
+        player.learning_contacts.clear()
+        player.in_mouth = False
+        getattr(self, "_previous_flies", {})[player.id] = (player.x, player.y)
+        self._post(f"{player.name}: 📼 Перемотка!")
+        return True
 
     def wave_value(self, base: float, source: str) -> float:
         """Grow from the original value once, retaining fractional health to 6 decimals."""
@@ -1283,6 +1409,10 @@ class Game(FlyClassRules):
     # ---- simulation --------------------------------------------------
 
     def _stop_pickups(self) -> None:
+        self.pickups.marks.clear()
+        self.pickups.decoys.clear()
+        self.pickups.decoy_blasts.clear()
+        self.pickups.rewind_trails.clear()
         self.pickups.items.clear()
         self.pickups.explosions.clear()
         self.pickups.arcs.clear()
@@ -1292,9 +1422,12 @@ class Game(FlyClassRules):
         self.pickups.slow_until = 0.0
         for player in self.players.values():
             player.effects.clear()
+            player.rewind_history.clear()
+            player.rewind_until = 0
             player.fire_until = 0.0
 
     def _begin_scene(self, scene: str) -> None:
+        self.pickups.marks.clear()
         self.pickups.burns.clear()
         self.pickups.frozen.clear()
         self.pickups.arcs.clear()
@@ -1398,7 +1531,7 @@ class Game(FlyClassRules):
             self.bruno_laser_hit_players.clear()
 
     def _bruno_laser_prey(self) -> Player | None:
-        p = self.players.get(self.bruno_laser_target)
+        p = self._attack_target(self.bruno_laser_target)
         return p if p is not None and p.alive and p.connected else None
 
     def _finish_bruno_laser(self) -> None:
@@ -1539,7 +1672,8 @@ class Game(FlyClassRules):
                 if boundary_at > self.elapsed + 1e-9:
                     step = min(step, boundary_at - self.elapsed)
             for p in self.alive():
-                for boundary_at in (p.skills.q_until, p.skills.e_until, p.skills.haste_until, p.skills.guard_until):
+                for boundary_at in (p.skills.q_until, p.skills.e_until, p.skills.haste_until,
+                                    p.skills.guard_until, p.rewind_until):
                     if boundary_at > self.elapsed + 1e-9:
                         step = min(step, boundary_at - self.elapsed)
                 if p.class_id != "ace":
@@ -1621,6 +1755,7 @@ class Game(FlyClassRules):
         elif self.phase == PLAYING:
             self._step_started_at = self.elapsed
             for player in self.alive():
+                self._record_rewind(player)
                 player.survival_time += max(0.0, dt)
             self.elapsed += dt
             self.sad = max(0.0, self.sad - dt)
@@ -1629,11 +1764,15 @@ class Game(FlyClassRules):
             previous = {p.id: (p.x, p.y) for p in self.alive()}
             self._previous_flies = previous
             self._previous_bosses = {target: position for target, (_, position, _) in self._boss_shapes().items()}
-            self.encounter.tick(self, dt)
-            if self.phase == PLAYING:
-                self.pickups.tick(self, dt, previous)
-            if self.phase == PLAYING:
-                self._tick_classes()
+            self._simulating_combat = True
+            try:
+                self.encounter.tick(self, dt)
+                if self.phase == PLAYING:
+                    self.pickups.tick(self, dt, previous)
+                if self.phase == PLAYING:
+                    self._tick_classes()
+            finally:
+                self._simulating_combat = False
 
     def _tick_timur(self, dt: float) -> None:
         self.bruno_hit = max(0.0, self.bruno_hit - dt)
@@ -1687,7 +1826,7 @@ class Game(FlyClassRules):
         self._begin_scene("zhukov_vu_intro")
 
     def _zhukov_target(self) -> Player | None:
-        eligible = [p for p in self.alive() if p.connected and p.stunned_until <= self.elapsed + 1e-9]
+        eligible = [p for p in self._attack_targets() if p.connected and p.stunned_until <= self.elapsed + 1e-9]
         x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
         return min(eligible, key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2), default=None)
 
@@ -1725,7 +1864,7 @@ class Game(FlyClassRules):
 
     def _throw_zhukov_keyboard(self) -> None:
         x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
-        target = max(self.alive(), key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2), default=None)
+        target = max(self._attack_targets(), key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2), default=None)
         if target is None:
             return
         dx, dy = target.center[0] - x, target.center[1] - y
@@ -1801,7 +1940,7 @@ class Game(FlyClassRules):
                 continue
             if outcome == "ban":
                 self._damage(player, COCONUT_DAMAGE, f"бан LinkedIn: {player.name}")
-            else:
+            elif not self._ghost_active(player):
                 old_position = player.x, player.y
                 player.x, player.y, contacts = move_solid_rect(*old_position, FLY_W, FLY_H, x - px, y - py, blockers)
                 if (player.x, player.y) != old_position:
@@ -1861,9 +2000,11 @@ class Game(FlyClassRules):
                             break
                     if touching:
                         before_hp = player.hp
+                        before_rewinds = player.rewind_count
                         self._damage(player, self.scaled_setting("zhukov_book_damage"), f"Джава методичка: {player.name}")
                         self.zhukov_book_struck = True
-                        if player.alive and (player.hp < before_hp or self.scaled_setting("zhukov_book_damage") == 0):
+                        if (player.alive and player.rewind_count == before_rewinds and
+                                (player.hp < before_hp or self.scaled_setting("zhukov_book_damage") == 0)):
                             player.stunned_until = self.elapsed + self.settings.zhukov_stun_duration
                             player.dash_remaining = player.dash_vx = player.dash_vy = 0.0
             if self.zhukov_book_timer <= 1e-9:
@@ -1972,6 +2113,8 @@ class Game(FlyClassRules):
         self.questions = kept
 
     def _teach_fly(self, player: Player, index: int, at: float) -> None:
+        if self._ghost_active(player):
+            return
         if index in player.learning_contacts or player.learning_until > at + 1e-9:
             return
         player.learning_contacts.add(index)
@@ -2043,7 +2186,7 @@ class Game(FlyClassRules):
                         for j, o in enumerate(self.zhukov_obstacles) if j != index]
             blockers.append((*boss, ("boss", 0)))
             blockers.extend((p.x, p.y, FLY_W, FLY_H, ("player", p.id))
-                            for p in self.alive() if p not in attached)
+                            for p in self.alive() if p not in attached and not self._ghost_active(p))
             new_x, new_y, contacts = move_solid_rect(x, y, width, height, nx - x, ny - y, blockers)
             new_y = max(ZHUKOV_BUILDING_MIN_Y if obstacle["style"] else ZHUKOV_CRATE_MIN_Y, new_y)
             # A carried fly cannot be pushed through a wall, another obstacle,
@@ -2213,7 +2356,8 @@ class Game(FlyClassRules):
                 self.mentor_beam_timer = self.settings.mentor_beam_cooldown
         if self.mentor_torpedo_timer <= 1e-9:
             x, y = self.man_x + MENTOR_W / 2, self.man_y + MENTOR_H / 2
-            for target in self.alive():
+            for player in self.alive():
+                target = self._attack_target(player.id)
                 if not target.connected:
                     continue
                 tx, ty = target.center
@@ -2330,7 +2474,7 @@ class Game(FlyClassRules):
         kept = []
         for torpedo in self.torpedoes:
             old_angle = torpedo.angle
-            target = self.players.get(torpedo.target_id)
+            target = self._attack_target(torpedo.target_id)
             if target is not None and target.alive and target.connected:
                 tx, ty = target.center
                 desired = math.atan2((ty - torpedo.y) * 2, tx - torpedo.x)
@@ -2592,7 +2736,7 @@ class Game(FlyClassRules):
 
     def _spawn_krios_drones(self) -> None:
         x, y = self.man_x + KRIOS_W / 2, self.man_y + 10
-        targets = [p for p in self.alive() if p.connected]
+        targets = self._attack_targets()
         if not targets:
             return
         for i in range(self.settings.krios_ult_count):
@@ -2769,7 +2913,7 @@ class Game(FlyClassRules):
             if self.elapsed - drone.born_at > DRONE_LIFETIME:
                 continue
             shahed = drone.kind == "shahed"
-            target = self.players.get(drone.target_id)
+            target = self._attack_target(drone.target_id)
             if not shahed and (target is None or not target.alive or not target.connected):
                 target = self._closest_fly((drone.x, drone.y))
                 drone.target_id = target.id if target else None
@@ -2864,7 +3008,7 @@ class Game(FlyClassRules):
             return
         if self.krios_sword_state == "warning":
             self.krios_sword_timer = max(0.0, self.krios_sword_timer - dt)
-            prey = self.players.get(self.krios_sword_target)
+            prey = self._attack_target(self.krios_sword_target)
             if prey is not None and prey.alive and prey.connected and self.krios_sword_timer > 0:
                 self.krios_sword_angle = math.atan2(
                     (prey.center[1] - (self.man_y + 10)) * 2,
@@ -2993,7 +3137,7 @@ class Game(FlyClassRules):
                         bruno.fired = True
             elif bruno.laser_state == "warning":
                 bruno.laser_timer = max(0.0, bruno.laser_timer - dt)
-                target = self.players.get(bruno.target_id)
+                target = self._attack_target(bruno.target_id)
                 if target is not None and target.alive and target.connected:
                     if bruno.laser_timer > TONGUE_LOCK:
                         bruno.aim = tuple(map(float, target.center))
@@ -3004,7 +3148,7 @@ class Game(FlyClassRules):
                     bruno.hit_players.clear()
             else:
                 old_aim = bruno.aim
-                target = self.players.get(bruno.target_id)
+                target = self._attack_target(bruno.target_id)
                 if target is not None and target.alive and target.connected:
                     bruno.aim = chase_point(old_aim, target.center,
                                             self.settings.bruno_laser_speed, dt)
@@ -3032,7 +3176,7 @@ class Game(FlyClassRules):
             self.man_moving = False
             return True
         if self.krios_jump_timer <= 1e-9 and self.krios_sword_state == "idle":
-            targets = self.alive()
+            targets = self._attack_targets()
             if targets:
                 target = self.rng.choice(targets)
                 self.krios_jump_from = (self.man_x, self.man_y)
@@ -3095,6 +3239,8 @@ class Game(FlyClassRules):
 
     def _separate_zhukov_fly(self, p: Player) -> None:
         """Move a fly caught inside at the start of the interview to the nearest free edge."""
+        if self._ghost_active(p):
+            return
         left, right = self.man_x - FLY_W, self.man_x + ZHUKOV_W
         top, bottom = self.man_y - FLY_H, self.man_y + ZHUKOV_H
         if not (left < p.x < right and top < p.y < bottom):
@@ -3142,14 +3288,20 @@ class Game(FlyClassRules):
             # Check the entire path, including its start, so a fast fly cannot
             # cross the mouth between ticks without getting eaten.
             steps = max(1, math.ceil(max(abs(vx), abs(vy)) * dt * 2))
+            rewinds = p.rewind_count
             self._eat_at_mouth(p)
+            if p.rewind_count != rewinds:
+                continue
             for i in range(steps):
                 if not p.alive:
                     break
                 new_x, new_y, contacts = move_solid_rect(p.x, p.y, FLY_W, FLY_H,
-                                                          vx * dt / steps, vy * dt / steps, solids)
+                                                          vx * dt / steps, vy * dt / steps,
+                                                          [] if self._ghost_active(p) else solids)
                 p.x, p.y = new_x, new_y
                 self._eat_at_mouth(p)
+                if p.rewind_count != rewinds:
+                    break
                 for kind, index in contacts:
                     if kind == "obstacle" and self.zhukov_obstacles[index]["style"]:
                         self._teach_fly(p, index, self.elapsed - dt + (i + 1) * dt / steps)
@@ -3167,8 +3319,9 @@ class Game(FlyClassRules):
         touching = p.alive and any(p.touches(mouth_x + dx, mouth_y + dy)
                                    for dx, dy in MOUTH_CELLS)
         if touching and not p.in_mouth:
+            before_rewinds = p.rewind_count
             if self._damage(p, self.scaled_setting("mouth_damage"), f"Тимур bit {p.name}"):
-                p.in_mouth = True
+                p.in_mouth = p.rewind_count == before_rewinds
                 self.gulp = GULP_SECONDS
                 self.sad = 0.0
         if not touching:
@@ -3222,6 +3375,10 @@ class Game(FlyClassRules):
         """All player weapons share vulnerability and one-shot scene transitions."""
         if self.phase != PLAYING or amount <= 0 or target not in self._vulnerable_bosses():
             return
+        source = self.players.get(source_id)
+        amount *= self._last_chance_power(source)
+        if self.pickups.marks.get(target, 0) > self.elapsed + 1e-9:
+            amount *= 1 + self.settings.weak_spot_bonus / 100
         hp = self.bruno_hp if target == "bruno" else self.boss_hp
         remaining = max(0, round(hp - amount, 6))
         starts_vu = (target == "boss" and self.boss_type == "zhukov" and self.zhukov_state != "vu" and
@@ -3288,6 +3445,11 @@ class Game(FlyClassRules):
         px, py = position if position is not None else (player.x, player.y)
         eyes = [(px + dx, py + .5) for dx in (2.5, 4.5)] if mode == "eye_laser" else [(px + 3, py + 2)]
         groups = [([self._cast_weapon_ray(eye, player.fire_aim, boss_positions, obstacle_positions) for eye in eyes], 1.0)]
+        if not self._queen_defending(player, at):
+            for x, y in self._brood_positions(player, position, at):
+                eyes = [(x - .5, y - .5), (x + .5, y - .5)] if mode == "eye_laser" else [(x, y)]
+                groups.append(([self._cast_weapon_ray(eye, player.fire_aim, boss_positions, obstacle_positions)
+                                for eye in eyes], self._brood_power(player, at)))
         return groups
 
     def _player_laser_rays(self, player, position=None, boss_positions=None):
@@ -3312,7 +3474,8 @@ class Game(FlyClassRules):
         for player in players:
             px, py = previous.get(player.id, (player.x, player.y))
             position = px * (1 - fraction) + player.x * fraction, py * (1 - fraction) + player.y * fraction
-            for rays, _ in self._weapon_ray_groups(player, position, bosses, at, obstacles):
+            sample_at = min(self.elapsed - 1e-8, at + (self.elapsed - at) * fraction) if self.elapsed > at else at
+            for rays, _ in self._weapon_ray_groups(player, position, bosses, sample_at, obstacles):
                 result.extend((player, start, end) for start, end, _ in rays)
         return result
 
@@ -3340,7 +3503,7 @@ class Game(FlyClassRules):
                     return True
         return False
 
-    def _chain_lightning(self, player, target):
+    def _chain_lightning(self, player, target, multiplier=1):
         vulnerable = self._vulnerable_bosses()
         if target not in vulnerable:
             return
@@ -3351,11 +3514,11 @@ class Game(FlyClassRules):
                 bx, by, _ = vulnerable[other]
                 if math.hypot(bx - x, (by - y) * 2) <= self.settings.lightning_chain_radius:
                     self.pickups.arcs.append({"start": (x, y), "end": (bx, by), "until": self.elapsed + .15})
-                    self._damage_boss(other, self.scaled_setting("lightning_chain_damage"), player.id)
+                    self._damage_boss(other, self.scaled_setting("lightning_chain_damage") * multiplier, player.id)
                     self._resolve_round()
             return
         # Extra discharge damages the primary target and can destroy a nearby projectile.
-        self._damage_boss(target, self.scaled_setting("lightning_chain_damage"), player.id)
+        self._damage_boss(target, self.scaled_setting("lightning_chain_damage") * multiplier, player.id)
         if self.phase != PLAYING:
             return
         candidates = []
@@ -3403,6 +3566,7 @@ class Game(FlyClassRules):
                        (BRUNO_W, BRUNO_H / 2), (3 * BRUNO_W / 4, BRUNO_H),
                        (BRUNO_W / 4, BRUNO_H), (0, BRUNO_H / 2))
         kept: list[Ball] = []
+        children: list[Ball] = []
         for ball in self.balls:
             if self.boss_hp <= 0 and not self.bruno_active:
                 break
@@ -3414,7 +3578,7 @@ class Game(FlyClassRules):
                 ("boss", self.boss_hp > 0, previous_man, (self.man_x, self.man_y), man_shape),
                 ("bruno", self.bruno_active, previous_bruno, (self.bruno_x, self.bruno_y), bruno_shape),
             ):
-                if active:
+                if active and name != ball.ignore_target:
                     hit = segment_polygon_hit(ball.x - previous[0], ball.y - previous[1],
                                               new_x - current[0], new_y - current[1], shape)
                     if hit is not None:
@@ -3436,17 +3600,27 @@ class Game(FlyClassRules):
                                                                      old_y + (y - old_y) * fraction))
                 elif target is not None:
                     owner = self.players.get(ball.owner_id)
+                    if owner:
+                        self._mark_boss(owner, target)
+                    if not ball.mutated:
+                        children.extend(self._split_shot(owner, target,
+                            ball.x + (new_x - ball.x) * fraction, ball.y + (new_y - ball.y) * fraction,
+                            ball.vx, ball.vy, ball.damage, ball.kind, ball.power))
                     if ball.overload and owner and owner.alive and owner.skills.e_until > self.elapsed and target in self._vulnerable_bosses():
                         owner.skills.e_until = min(owner.skills.overload_cap, owner.skills.e_until + self.settings.ace_overload_hit_extension)
                     self._damage_boss(target, ball.damage, ball.owner_id)
                     if self.phase != PLAYING:
                         return
                     if ball.kind == "fire":
-                        self.pickups.ignite(self, target, ball.owner_id)
+                        self.pickups.ignite(self, target, ball.owner_id, ball.power)
             elif 0 <= new_x < W and 0 <= new_y < H:
                 ball.x, ball.y = new_x, new_y
+                if ball.ignore_target:
+                    _, (bx, by), shape = self._boss_shapes()[ball.ignore_target]
+                    if segment_polygon_hit(new_x - bx, new_y - by, new_x - bx, new_y - by, shape) is None:
+                        ball.ignore_target = None
                 kept.append(ball)
-        self.balls = kept
+        self.balls = kept + children
 
     def _spawn_arrows(self, dt: float) -> None:
         if self.turnstiles_active or (self.final_phase and self.phase != PLAYING):
@@ -3656,6 +3830,9 @@ class Game(FlyClassRules):
         return False
 
     def _eliminate(self, p: Player, text: str) -> None:
+        p.rewind_history.clear()
+        p.rewind_until = 0
+        self.pickups.decoys = [d for d in self.pickups.decoys if d.owner_id != p.id]
         self.pickups.heal_credit.pop(p.id, None)
         p.effects.clear()
         p.fire_until = 0.0
@@ -3673,10 +3850,13 @@ class Game(FlyClassRules):
     def _damage(self, p: Player, amount: float, text: str) -> bool:
         """All hazards, including future attacks, share this dash-immunity gate."""
         if (self.phase != PLAYING or not p.alive or not p.connected or
-                amount <= 0 or p.dash_remaining > 0):
+                amount <= 0 or p.dash_remaining > 0 or self._ghost_active(p) or
+                p.rewind_until > self._protection_time() + 1e-9):
             return False
         if self._class_absorbs(p):
             return True  # A blocked hit is consumed, unlike an invulnerable dash.
+        if amount >= p.hp and self._try_rewind(p):
+            return True
         p.skills.chitin_at = self.elapsed + self.settings.armored_chitin_regen
         p.skills.brood_at = self.elapsed + self.settings.queen_brood_growth_interval
         if p.class_id == "queen":
@@ -3699,7 +3879,7 @@ class Game(FlyClassRules):
         def distance(p: Player) -> float:
             cx, cy = p.center
             return math.hypot(cx - mouth_x, (cy - mouth_y) * 2)
-        return min(self.alive(), key=distance, default=None)
+        return min(self._attack_targets(), key=distance, default=None)
 
     def _tip_at(self, progress: float) -> tuple[int, int]:
         sx, sy = self.tongue_spot
@@ -3731,7 +3911,7 @@ class Game(FlyClassRules):
         return self.settings.tongue_cooldown
 
     def _tongue_prey(self) -> Player | None:
-        p = self.players.get(self.tongue_target) if self.tongue_target else None
+        p = self._attack_target(self.tongue_target) if self.tongue_target else None
         return p if p is not None and p.alive else None
 
     def _chase_prey(self, dt: float) -> None:
@@ -3807,7 +3987,7 @@ class Game(FlyClassRules):
         return "smile"
 
     def snapshot(self) -> dict:
-        target = self.players.get(self.tongue_target) if self.tongue_target else None
+        target = self._attack_target(self.tongue_target) if self.tongue_target else None
         laser_target = self._bruno_laser_prey()
         return {
             "t": "state",
@@ -3830,6 +4010,15 @@ class Game(FlyClassRules):
             "turnstiles": [[math.floor(gate.x), math.floor(gate.y), gate.angle] for gate in self.turnstiles],
             "settings": asdict(self.settings),
             "pickups": self.pickups.snapshot(self.elapsed),
+            "marks": [{"target": target, "x": self._vulnerable_bosses()[target][0],
+                       "y": self._vulnerable_bosses()[target][1], "remaining": until - self.elapsed}
+                      for target, until in self.pickups.marks.items()
+                      if until > self.elapsed and target in self._vulnerable_bosses()],
+            "decoys": [{"x": d.x, "y": d.y, "color": d.color,
+                        "remaining": max(0, d.expires_at - self.elapsed)} for d in self.pickups.decoys],
+            "decoy_blasts": [dict(blast, progress=1 - (blast["until"] - self.elapsed) / .5)
+                             for blast in self.pickups.decoy_blasts if blast["until"] > self.elapsed],
+            "rewind_trails": [trail for trail in self.pickups.rewind_trails if trail["until"] > self.elapsed],
             "lightning_arcs": [{"start": arc["start"], "end": arc["end"]} for arc in self.pickups.arcs
                                if arc["until"] > self.elapsed],
             "world_effects": [{"id": "time_slow", "icon": "⏳", "remaining": round(self.pickups.slow_until - self.elapsed, 3)}]
@@ -3977,6 +4166,10 @@ class Game(FlyClassRules):
                 "learning": self.elapsed + 1e-9 < p.learning_until,
                 "learning_remaining": round(max(0.0, p.learning_until - self.elapsed), 4),
                 "weapon": self._weapon_kind(p),
+                "ghost": self._has_effect(p, "ghost") or p.rewind_until > self.elapsed,
+                "last_chance": self._has_effect(p, "last_chance") and p.hp <= 1,
+                "damage_multiplier": self._last_chance_power(p),
+                "rewind_count": p.rewind_count,
                 "companions": self._companion_positions(p) if p.alive and p.connected else [],
                 "healing_radius": self.settings.healing_cloud_radius if self._has_effect(p, "healing_cloud") else 0,
                 "weapon_rays": [[eye, end] for eye, end, _ in self._player_laser_rays(p)] if self._beam_firing(p) else [],

@@ -75,6 +75,7 @@ node --test multiplayer/tests/test_classes_client.cjs
 | Категории настроек и проверка скрытого поля | `test_mentor_client.cjs`; браузер на компьютере и узком экране |
 | Предметы, лечение, DPS луча, ядерка и каталог улучшений | `test_pickups.py`, `test_shooting_client.cjs` |
 | Огонь, молния, облако, кофе, реанимация, время, мороз и трёхсекундные сердечки | `test_upgrade_expansion.py`, `test_shooting_client.cjs` |
+| Командная метка, призрак, приманка, последний шанс, мутация, перемотка и предметное оружие роя | `test_tactical_upgrades.py`, `test_classes.py`, `test_zhukov.py`; браузер: прицел, мерцание, копия, след, HUD, пауза и возобновление |
 | Ручной повтор после поражения | `test_defeat_menu.py` |
 | Рост урона/лечения за волну и перехват турникетов молнией | `test_wave_combat_scaling.py`, `test_turnstiles.py`, `test_shooting_client.cjs` |
 | Статистика матча, авторство урона, время жизни и общий экран результата | `test_match_results.py`, `test_waves_client.cjs` |

@@ -33,6 +33,12 @@ KRIOS_DEFAULTS = {
     "krios_sword_warning": .6, "krios_sword_speed": .9,
 }
 PICKUP_DEFAULTS = {
+    "weak_spot_duration": 10, "weak_spot_mark_duration": 4, "weak_spot_bonus": 50,
+    "ghost_duration": 5, "decoy_duration": 6, "decoy_blast_radius": 18,
+    "last_chance_duration": 15, "last_chance_damage_multiplier": 5,
+    "last_chance_attack_multiplier": 2,
+    "mutation_duration": 12, "mutation_angle": 25, "mutation_damage_multiplier": .5,
+    "rewind_duration": 30, "rewind_seconds": 3, "rewind_grace": 1,
     "eye_laser_damage_wave_multiplier": 1.2,
     "fire_damage_wave_multiplier": 1.2,
     "burn_damage_wave_multiplier": 1.2,

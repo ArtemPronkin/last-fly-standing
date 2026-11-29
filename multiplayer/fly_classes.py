@@ -76,7 +76,7 @@ def class_catalog(s):
             f"На {s.armored_rally_duration:g} с даёт себе и союзникам в радиусе {s.armored_rally_radius:g} защиту от одного попадания, включая лучи. Защиты не складываются. Перезарядка {s.armored_rally_cooldown:g} с.",
         ],
         "queen": [
-            f"Спутников в начале: {s.queen_brood_initial}. Каждые {s.queen_brood_growth_interval:g} с без урона +1, максимум {s.queen_brood_max}. При получении урона теряет ХП; потеря спутников: {s.queen_brood_loss}. Спутники повторяют обычные выстрелы с уроном {s.queen_brood_damage:g}.",
+            f"Спутников в начале: {s.queen_brood_initial}. Каждые {s.queen_brood_growth_interval:g} с без урона +1, максимум {s.queen_brood_max}. При получении урона теряет ХП; потеря спутников: {s.queen_brood_loss}. Спутники копируют оружие и модификаторы атаки с коэффициентом урона {s.queen_brood_damage:g}.",
             f"{s.queen_focus_duration:g} с: атакующая формация к курсору, урон спутников ×{s.queen_focus_damage_multiplier:g}. Перезарядка {s.queen_focus_cooldown:g} с.",
             f"Спутники не стреляют и перехватывают снаряды в радиусе {s.queen_swarm_radius:g}. Заряды: {s.queen_swarm_charges_per_companion} × число спутников при применении. Длится до {s.queen_swarm_duration:g} с или до исчерпания зарядов. Перезарядка {s.queen_swarm_cooldown:g} с.",
         ],
@@ -177,6 +177,8 @@ class FlyClassRules:
                 speed = self.settings.ace_overload_attack_multiplier
             if p.skills.haste_until > self.elapsed + 1e-9:
                 speed = max(speed, 1 + self.settings.ace_run_attack_bonus / 100)
+        if self._has_effect(p, "last_chance") and p.hp <= 1:
+            speed *= self.settings.last_chance_attack_multiplier
         return self.settings.attack_cooldown / speed
 
     def _finish_class_dash(self, p):
