@@ -24,14 +24,15 @@ from zhukov import (ZHUKOV_W, ZHUKOV_H, BOOK_ART, QUESTIONS, ENGLISH_QUESTIONS,
 from krios import (KRIOS_NAME, KRIOS_W, KRIOS_H, KRIOS_PHASES, KRIOS_SWORD_LABEL,
                    HAIR_STRANDS, HAIR_HIT_INTERVAL, HAIR_HEAD_ROW, SWORD_ACTIVE,
                    SWORD_MODES, SWORD_SWEEP, SWORD_SPIN, ULT_WARNING,
-                   JUMP_INTERVAL, JUMP_TIME, GUITAR_RANGE, GUITAR_ART,
+                   JUMP_INTERVAL, JUMP_TIME, GUITAR_RANGE, GUITAR_ART, GUITAR_HOP,
                    DRONE_TURN_RATE, DRONE_LIFETIME, LINKEDIN_SUBSCRIPTIONS,
-                   GIFT_SPEED, GIFT_LIFETIME, GIFT_INTERVAL, GIFT_HEAL,
+                   GIFT_SPEED, GIFT_LIFETIME, GIFT_INTERVAL, GIFT_HEAL, SHIELD_SWITCH,
                    KriosText, KriosDrone, KriosGuitar, KriosGift, KriosBruno,
                    phase_for_health)
 
 W, H = 200, 60
 TICK = 1 / 30
+KRIOS_MENTOR_POS = (W - 34.0, 7.0)
 ZHUKOV_OBSTACLE_LABELS = ("Яндекс.Практикум", "Skillbox", "Java Роадмап")
 ZHUKOV_INTERVIEW_LABELS = ("Интервьюер", "Рекрутер", "Project Maneger")
 ZHUKOV_OBSTACLE_W, ZHUKOV_OBSTACLE_H = 19, 5
@@ -860,6 +861,10 @@ class Game(FlyClassRules, ProgressionRules):
         self.krios_guitar_target_angle = 0.0
         self.krios_guitar_target: int | None = None
         self.krios_guitar_hit_players: set[int] = set()
+        self.krios_guitar_queue: list[int] = []
+        self.krios_shield_side = "right"
+        self.krios_shield_timer = SHIELD_SWITCH
+        self.krios_shield_hit = 0.0
         self.krios_brunos: list[KriosBruno] = []
         self.krios_explosions: list[dict] = []
         self.krios_ult_state = "idle"
@@ -881,6 +886,7 @@ class Game(FlyClassRules, ProgressionRules):
         self.krios_sword_hit_players: set[int] = set()
         self.krios_jump_timer = 0.0
         self.krios_jump_remaining = 0.0
+        self.krios_jump_duration = JUMP_TIME
         self.krios_jump_from = (0.0, 0.0)
         self.krios_jump_to = (0.0, 0.0)
         self.krios_bruno_timer = 0.0
@@ -2607,6 +2613,10 @@ class Game(FlyClassRules, ProgressionRules):
         self.krios_guitar_target_angle = 0.0
         self.krios_guitar_target = None
         self.krios_guitar_hit_players.clear()
+        self.krios_guitar_queue.clear()
+        self.krios_shield_side = "right"
+        self.krios_shield_timer = SHIELD_SWITCH
+        self.krios_shield_hit = 0.0
         self.krios_brunos.clear()
         self.krios_explosions.clear()
         self.krios_ult_state = "idle"
@@ -2677,16 +2687,22 @@ class Game(FlyClassRules, ProgressionRules):
         self._krios_flash("heal")
 
     def _spawn_krios_gift(self) -> None:
-        side = self.rng.choice(("left", "right", "top", "bottom"))
-        if side == "left":
-            x, y = 1.0, self.rng.uniform(3, H - 6)
-        elif side == "right":
-            x, y = W - 2.0, self.rng.uniform(3, H - 6)
-        elif side == "top":
-            x, y = self.rng.uniform(3, W - 8), 1.0
+        kind = {1: "draft", 2: "money", 3: "job"}.get(self.krios_phase)
+        if kind is None:
+            return
+        if kind == "money":
+            x = KRIOS_MENTOR_POS[0] + self.rng.uniform(2, 8)
+            y = KRIOS_MENTOR_POS[1] + self.rng.uniform(2, 5)
         else:
-            x, y = self.rng.uniform(3, W - 8), H - 4.0
-        kind = "draft" if self.krios_phase == 1 else "job"
+            side = self.rng.choice(("left", "right", "top", "bottom"))
+            if side == "left":
+                x, y = 1.0, self.rng.uniform(3, H - 6)
+            elif side == "right":
+                x, y = W - 2.0, self.rng.uniform(3, H - 6)
+            elif side == "top":
+                x, y = self.rng.uniform(3, W - 8), 1.0
+            else:
+                x, y = self.rng.uniform(3, W - 8), H - 4.0
         self.krios_gifts.append(KriosGift(x, y, kind, self.elapsed))
 
     def _move_krios_gifts(self, dt: float) -> None:
@@ -3071,6 +3087,29 @@ class Game(FlyClassRules, ProgressionRules):
                 return bruno
         return None
 
+    def _krios_shield_polygon(self):
+        if self.krios_phase != 5:
+            return None
+        height = KRIOS_H - 4
+        x0 = -3 if self.krios_shield_side == "left" else KRIOS_W
+        return ((x0, 2), (x0 + 2, 2), (x0 + 2, 2 + height), (x0, 2 + height))
+
+    def _krios_shield_cells(self):
+        if self.krios_phase != 5 or self.boss_hp <= 0:
+            return []
+        x0 = (int(self.man_x) - 3 if self.krios_shield_side == "left"
+              else int(self.man_x) + KRIOS_W)
+        top = int(self.man_y) + 2
+        height = KRIOS_H - 4
+        cells = [(x0, top, "."), (x0 + 1, top, ".")]
+        for row in range(top + 1, top + height - 1):
+            cells.append((x0, row, "#"))
+            cells.append((x0 + 1, row, "#"))
+        cells.append((x0, top + height - 1, "'"))
+        cells.append((x0 + 1, top + height - 1, "'"))
+        return [(col, row, glyph) for col, row, glyph in cells
+                if 0 <= col < W and 0 <= row < H]
+
     def _krios_beam_intercepts(self, cells, fraction=1.0, previous=None):
         at = getattr(self, "_step_started_at", self.elapsed)
         players = [p for p in self.alive()
@@ -3158,48 +3197,88 @@ class Game(FlyClassRules, ProgressionRules):
     def _prepare_krios_guitar(self) -> None:
         if self.krios_guitar_state != "idle" or self.krios_ult_timer > 1e-9:
             return
-        target = self._closest_fly((self.man_x + KRIOS_W / 2, self.man_y + 10))
-        if target is None:
+        targets = sorted(self._attack_targets(), key=lambda p: math.hypot(
+            p.center[0] - (self.man_x + KRIOS_W / 2),
+            (p.center[1] - (self.man_y + KRIOS_H / 2)) * 2))
+        if not targets:
             return
-        self.krios_guitar_target = target.id
+        self.krios_guitar_queue = [t.id for t in targets[1:]]
+        self.krios_guitar_target = targets[0].id
+        self.krios_guitar_hit_players.clear()
         self.krios_guitar_angle = -math.pi / 2
         self.krios_guitar_start_angle = self.krios_guitar_angle
         self.krios_guitar_target_angle = self.krios_guitar_angle
+        self._aim_krios_guitar(targets[0])
         self.krios_guitar_state = "warning"
         self.krios_guitar_timer = .6
-        self.krios_guitar_hit_players.clear()
 
-    def _update_krios_guitar(self, dt: float) -> None:
-        if self.krios_guitar_state == "idle":
-            return
-        self.krios_guitar_timer = max(0.0, self.krios_guitar_timer - dt)
-        if self.krios_guitar_state == "warning":
-            target = self._attack_target(self.krios_guitar_target)
-            self.krios_guitar_angle = -math.pi / 2
-            if target is not None and target.alive and target.connected:
-                self.krios_guitar_target_angle = math.atan2(
-                    (target.center[1] - (self.man_y + 10)) * 2,
-                    target.center[0] - (self.man_x + KRIOS_W - 4))
-            if self.krios_guitar_timer <= 1e-9:
-                self.krios_guitar_state = "active"
-                self.krios_guitar_timer = .35
-                self.krios_guitar_start_angle = self.krios_guitar_angle
-                self.krios_guitar_hit_players.clear()
-            return
-        target = self._attack_target(self.krios_guitar_target)
+    def _aim_krios_guitar(self, target) -> None:
         if target is not None and target.alive and target.connected:
             self.krios_guitar_target_angle = math.atan2(
                 (target.center[1] - (self.man_y + 10)) * 2,
                 target.center[0] - (self.man_x + KRIOS_W - 4))
-            dx = target.center[0] - (self.man_x + KRIOS_W / 2)
-            dy = target.center[1] - (self.man_y + KRIOS_H / 2)
-            distance = math.hypot(dx, dy * 2)
-            if distance > 1e-9:
-                step = min(distance, 110.0 * dt)
-                self.man_x = max(0.0, min(W - KRIOS_W,
-                                           self.man_x + dx / distance * step))
-                self.man_y = max(0.0, min(H - KRIOS_H,
-                                           self.man_y + dy / distance * step / 2))
+
+    def _start_krios_guitar_hop(self) -> None:
+        target = self._attack_target(self.krios_guitar_target)
+        if target is None or not target.alive or not target.connected:
+            self._next_krios_guitar_target()
+            return
+        tx, ty = target.center
+        self._aim_krios_guitar(target)
+        self.krios_guitar_start_angle = -math.pi / 2
+        self.krios_guitar_angle = -math.pi / 2
+        self.krios_guitar_state = "hop"
+        self.krios_guitar_timer = GUITAR_HOP
+        self.krios_jump_from = (self.man_x, self.man_y)
+        self.krios_jump_to = (
+            max(0.0, min(W - KRIOS_W, tx - KRIOS_W - 4)),
+            max(0.0, min(H - KRIOS_H, ty - 10)))
+
+    def _next_krios_guitar_target(self) -> None:
+        while self.krios_guitar_queue:
+            target = self._attack_target(self.krios_guitar_queue.pop(0))
+            if target is None or not target.alive or not target.connected:
+                continue
+            self.krios_guitar_target = target.id
+            self._start_krios_guitar_hop()
+            return
+        self._finish_krios_guitar()
+
+    def _finish_krios_guitar(self) -> None:
+        self.krios_guitar_state = "idle"
+        self.krios_guitar_target = None
+        self.krios_guitar_queue.clear()
+        self.krios_guitar_angle = 0.0
+        self.krios_ult_timer = max(.1, self._krios_ult_interval() / self._krios_frenzy())
+
+    def _update_krios_guitar(self, dt: float) -> None:
+        if self.krios_guitar_state == "idle":
+            return
+        if self.krios_guitar_state == "warning":
+            self.krios_guitar_timer = max(0.0, self.krios_guitar_timer - dt)
+            self.krios_guitar_angle = -math.pi / 2
+            self._aim_krios_guitar(self._attack_target(self.krios_guitar_target))
+            if self.krios_guitar_timer <= 1e-9:
+                self._start_krios_guitar_hop()
+            return
+        if self.krios_guitar_state == "hop":
+            self.krios_guitar_timer = max(0.0, self.krios_guitar_timer - dt)
+            progress = 1.0 - self.krios_guitar_timer / max(1e-9, GUITAR_HOP)
+            smooth = progress * progress * (3.0 - 2.0 * progress)
+            self.man_x = (self.krios_jump_from[0] +
+                          (self.krios_jump_to[0] - self.krios_jump_from[0]) * smooth)
+            self.man_y = (self.krios_jump_from[1] +
+                          (self.krios_jump_to[1] - self.krios_jump_from[1]) * smooth)
+            self.krios_guitar_angle = -math.pi / 2
+            if self.krios_guitar_timer <= 1e-9:
+                self.krios_guitar_state = "active"
+                self.krios_guitar_timer = .35
+                self.krios_guitar_start_angle = -math.pi / 2
+                self.krios_guitar_angle = -math.pi / 2
+            return
+        self.krios_guitar_timer = max(0.0, self.krios_guitar_timer - dt)
+        target = self._attack_target(self.krios_guitar_target)
+        self._aim_krios_guitar(target)
         progress = max(0.0, min(1.0, 1.0 - self.krios_guitar_timer / .35))
         smooth = progress * progress * (3.0 - 2.0 * progress)
         delta = self.krios_guitar_target_angle - self.krios_guitar_start_angle
@@ -3216,9 +3295,7 @@ class Game(FlyClassRules, ProgressionRules):
                 if self.phase != PLAYING:
                     return
         if self.krios_guitar_timer <= 1e-9:
-            self.krios_guitar_state = "idle"
-            self.krios_guitar_target = None
-            self.krios_ult_timer = max(.1, self._krios_ult_interval() / self._krios_frenzy())
+            self._next_krios_guitar_target()
 
     def _krios_sword_cells(self, angle: float | None = None, thick: bool = False):
         angle = self.krios_sword_angle if angle is None else angle
@@ -3390,12 +3467,12 @@ class Game(FlyClassRules, ProgressionRules):
         self.krios_jump_timer = max(0.0, self.krios_jump_timer - dt)
         if self.krios_jump_remaining > 0:
             self.krios_jump_remaining = max(0.0, self.krios_jump_remaining - dt)
-            progress = 1.0 - self.krios_jump_remaining / JUMP_TIME
+            progress = 1.0 - self.krios_jump_remaining / max(1e-9, self.krios_jump_duration)
             smooth = progress * progress * (3.0 - 2.0 * progress)
             self.man_x = self.krios_jump_from[0] + (self.krios_jump_to[0] - self.krios_jump_from[0]) * smooth
             self.man_y = self.krios_jump_from[1] + (self.krios_jump_to[1] - self.krios_jump_from[1]) * smooth
             self.man_moving = False
-            return True
+            return self.krios_jump_remaining > 0
         if (self.krios_jump_timer <= 1e-9 and self.krios_sword_state == "idle" and
                 self.krios_guitar_state == "idle"):
             targets = self._attack_targets()
@@ -3405,6 +3482,7 @@ class Game(FlyClassRules, ProgressionRules):
                 self.krios_jump_to = (
                     max(0.0, min(W - KRIOS_W, target.center[0] - KRIOS_W / 2)),
                     max(0.0, min(H - KRIOS_H, target.center[1] - KRIOS_H / 2)))
+                self.krios_jump_duration = JUMP_TIME
                 self.krios_jump_remaining = JUMP_TIME
                 self.krios_jump_timer = JUMP_INTERVAL
                 return True
@@ -3418,7 +3496,16 @@ class Game(FlyClassRules, ProgressionRules):
         frenzy = self._krios_frenzy()
         self.krios_text_timer = max(0.0, self.krios_text_timer - dt)
         self.krios_ult_timer = max(0.0, self.krios_ult_timer - dt)
+        self.krios_shield_hit = max(0.0, self.krios_shield_hit - dt)
         self.krios_explosions = [e for e in self.krios_explosions if e["until"] > self.elapsed]
+        if self.krios_phase == 5:
+            self.krios_shield_timer = max(0.0, self.krios_shield_timer - dt)
+            if self.krios_shield_timer <= 1e-9:
+                self.krios_shield_timer = SHIELD_SWITCH
+                prey = self._closest_fly((self.man_x + KRIOS_W / 2, self.man_y + KRIOS_H / 2))
+                if prey is not None:
+                    self.krios_shield_side = (
+                        "left" if prey.center[0] < self.man_x + KRIOS_W / 2 else "right")
         jumping = self._update_krios_jump(dt)
         previous = {p.id: (p.x, p.y) for p in self.alive()}
         previous_boss = (self.man_x, self.man_y)
@@ -3462,7 +3549,7 @@ class Game(FlyClassRules, ProgressionRules):
         self._move_krios_drones(dt, previous)
         if self.phase != PLAYING:
             return
-        if config["ult"] in ("guitar", "linkedin"):
+        if config["ult"] in ("guitar", "hair", "linkedin"):
             self.krios_gift_timer = max(0.0, self.krios_gift_timer - dt)
             if self.krios_gift_timer <= 1e-9:
                 self._spawn_krios_gift()
@@ -3843,6 +3930,12 @@ class Game(FlyClassRules, ProgressionRules):
                                               new_x - current[0], new_y - current[1], shape)
                     if hit is not None:
                         hits.append((hit, name))
+            shield_shape = self._krios_shield_polygon()
+            if shield_shape is not None and self.boss_hp > 0:
+                hit = segment_polygon_hit(ball.x - previous_man[0], ball.y - previous_man[1],
+                                          new_x - self.man_x, new_y - self.man_y, shield_shape)
+                if hit is not None:
+                    hits.append((hit, "shield"))
             if coconut_origins:
                 for coconut, (old_x, old_y) in coconut_origins.items():
                     x, y = coconut.center
@@ -3851,6 +3944,9 @@ class Game(FlyClassRules, ProgressionRules):
                         hits.append((hit, coconut))
             if hits:
                 fraction, target = min(hits, key=lambda hit: hit[0])
+                if target == "shield":
+                    self.krios_shield_hit = .18
+                    continue
                 if isinstance(target, Coconut):
                     target.hits -= 1
                     if target.hits == 0:
@@ -4318,9 +4414,14 @@ class Game(FlyClassRules, ProgressionRules):
                       "name": self._krios_config()["name"],
                       "chocolate": self.krios_chocolate,
                       "frenzy": self._krios_frenzy(),
-                      "jumping": self.krios_jump_remaining > 0,
-                      "jump_progress": round(1 - self.krios_jump_remaining / JUMP_TIME, 3)
-                      if self.krios_jump_remaining > 0 else 0,
+                      "jumping": (self.krios_guitar_state == "hop" or
+                                  self.krios_jump_remaining > 0),
+                      "jump_progress": (
+                          round(1 - self.krios_guitar_timer / max(1e-9, GUITAR_HOP), 3)
+                          if self.krios_guitar_state == "hop"
+                          else round(1 - self.krios_jump_remaining /
+                                     max(1e-9, self.krios_jump_duration), 3)
+                          if self.krios_jump_remaining > 0 else 0),
                       "ult": self._krios_ult_snapshot(),
                       "hair": {"state": self.krios_hair_state,
                                "timer": round(max(0.0, self.krios_hair_timer), 3),
@@ -4360,6 +4461,12 @@ class Game(FlyClassRules, ProgressionRules):
                       "flash": {"kind": (self.krios_flash_kind
                                          if self.elapsed < self.krios_flash_until else ""),
                                 "on": int(self.elapsed / .08) % 2 == 0},
+                      "shield": {"active": self.krios_phase == 5 and self.boss_hp > 0,
+                                 "side": self.krios_shield_side,
+                                 "hit": self.krios_shield_hit > 0,
+                                 "cells": [list(cell) for cell in self._krios_shield_cells()]},
+                      "mentor": {"active": self.krios_phase == 2,
+                                 "x": KRIOS_MENTOR_POS[0], "y": KRIOS_MENTOR_POS[1]},
                       "guitar": {"state": self.krios_guitar_state,
                                  "timer": round(max(0.0, self.krios_guitar_timer), 3),
                                  "blink": (int(self.elapsed / .09) % 4

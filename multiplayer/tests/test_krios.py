@@ -224,7 +224,7 @@ def test_lightning_destroys_texts_before_damage():
     assert not game.krios_texts and player.hp == 10
 
 
-def test_phase_one_ult_winds_up_blinks_and_lunges():
+def test_phase_one_ult_winds_up_and_hops_to_the_first_fly():
     game, (player,) = fighting(krios_text_damage=1, player_hp=10)
     game.krios_phase = 1
     game.krios_ult_timer = 0
@@ -237,12 +237,12 @@ def test_phase_one_ult_winds_up_blinks_and_lunges():
     assert snap["cells"] and snap["blink"] >= 0
     ult = game.snapshot()["krios"]["ult"]
     assert ult["state"] == "warning" and ult["timer"] > 0
-    game.tick(.3)
+    game.tick(.31)
     assert (game.man_x, game.man_y) == start
     game.tick(.31)
+    assert game.krios_guitar_state == "hop"
+    game.tick(.31)
     assert game.krios_guitar_state == "active"
-    game.tick(.1)
-    assert game.man_x > start[0]
     assert game.snapshot()["krios"]["ult"]["kind"] == "guitar"
 
 
@@ -254,11 +254,27 @@ def test_phase_one_guitar_swing_hits_each_player_once():
     player.y = game.man_y + 8
     game._prepare_krios_attacks()
     game.tick(.62)
+    game.tick(.31)
     assert game.krios_guitar_state == "active"
-    game.tick(.05)
+    game.tick(.28)
     assert player.hp == 9
     game.tick(.1)
     assert player.hp == 9
+
+
+def test_phase_one_guitar_ult_hits_every_fly():
+    game, players = fighting(players=2, krios_text_damage=1, player_hp=10)
+    for index, player in enumerate(players):
+        player.x, player.y = 40 + index * 80, 30
+    game.krios_phase = 1
+    game.krios_ult_timer = 0
+    game._prepare_krios_attacks()
+    game.tick(.62)
+    for _ in range(2):
+        game.tick(.31)
+        game.tick(.36)
+    assert all(player.hp < 10 for player in players)
+    assert game.krios_guitar_state == "idle"
 
 
 def test_phase_one_draft_notice_heals_krios_above_max():
@@ -311,12 +327,78 @@ def test_overheal_does_not_revert_the_phase():
     assert game.boss_hp > game.boss_max_hp
 
 
+def test_phase_two_mentor_money_heals_krios():
+    game, _ = fighting()
+    game.krios_phase = 2
+    game.krios_jump_timer = 100
+    game.krios_gift_timer = 0
+    game.boss_hp -= 10
+    hp = game.boss_hp
+    game.tick(.02)
+    assert game.krios_gifts and game.krios_gifts[0].kind == "money"
+    mentor = game.snapshot()["krios"]["mentor"]
+    assert mentor["active"] and (mentor["x"], mentor["y"]) == g.KRIOS_MENTOR_POS
+    gift = game.krios_gifts[0]
+    gift.x = game.man_x + g.KRIOS_W / 2
+    gift.y = game.man_y + g.KRIOS_H / 2
+    game.tick(.02)
+    assert not game.krios_gifts and game.boss_hp > hp
+
+
+def test_healing_projectiles_are_fast():
+    game, _ = fighting()
+    game.krios_jump_timer = 100
+    game.krios_gifts = [KriosGift(10, 30, "draft", game.elapsed)]
+    game.tick(.05)
+    gift = game.krios_gifts[0]
+    assert math.hypot(gift.x - 10, (gift.y - 30) * 2) > 1.8
+
+
+def test_phase_five_shield_blocks_the_shielded_side():
+    game, _ = fighting()
+    game.krios_phase = 5
+    game.man_x, game.man_y = 100, 20
+    game.krios_shield_side = "left"
+    game.krios_shield_timer = 100
+    game.krios_jump_timer = 100
+    hp = game.boss_hp
+    game.balls = [g.Ball(70, 30, 120, 0, 0)]
+    game.tick(.3)
+    assert game.boss_hp == hp
+    assert game.snapshot()["krios"]["shield"]["hit"]
+
+
+def test_phase_five_shield_leaves_the_open_side_vulnerable():
+    game, _ = fighting()
+    game.krios_phase = 5
+    game.man_x, game.man_y = 100, 20
+    game.krios_shield_side = "right"
+    game.krios_shield_timer = 100
+    game.krios_jump_timer = 100
+    hp = game.boss_hp
+    game.balls = [g.Ball(70, 30, 120, 0, 0)]
+    game.tick(.3)
+    assert game.boss_hp < hp
+
+
+def test_phase_five_shield_turns_toward_the_nearest_fly():
+    game, (player,) = fighting()
+    game.krios_phase = 5
+    game.man_x, game.man_y = 100, 20
+    game.krios_shield_side = "right"
+    game.krios_shield_timer = .01
+    game.krios_jump_timer = 100
+    player.x, player.y = 40, 30
+    game.tick(.02)
+    assert game.krios_shield_side == "left"
+
+
 def test_draft_notice_can_be_shot_down_before_it_heals():
     game, _ = fighting()
     game.boss_hp -= 10
     hp = game.boss_hp
     game.krios_gifts = [KriosGift(50, 30, "draft", game.elapsed)]
-    game.balls = [g.Ball(43, 30, 70, 0, 0)]
+    game.balls = [g.Ball(45, 31, 70, 0, 0)]
     game.tick(.12)
     assert not game.krios_gifts
     assert game.boss_hp == hp
@@ -329,7 +411,7 @@ def test_job_offer_can_be_shot_down_before_it_heals():
     game.boss_hp -= 10
     hp = game.boss_hp
     game.krios_gifts = [KriosGift(50, 30, "job", game.elapsed)]
-    game.balls = [g.Ball(43, 30, 70, 0, 0)]
+    game.balls = [g.Ball(45, 31, 70, 0, 0)]
     game.tick(.12)
     assert not game.krios_gifts
     assert game.boss_hp == hp

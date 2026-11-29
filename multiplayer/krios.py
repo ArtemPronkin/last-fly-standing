@@ -181,11 +181,13 @@ ULT_WARNING = 0.45
 JUMP_INTERVAL = 8.0
 JUMP_TIME = .45
 GUITAR_RANGE = 22.0
-GIFT_SPEED = 26.0
+GUITAR_HOP = .3
+GIFT_SPEED = 48.0
 GIFT_LIFETIME = 20.0
 GIFT_INTERVAL = 4.0
-GIFT_HEAL = {"draft": .02, "job": .03}
+GIFT_HEAL = {"draft": .02, "job": .03, "money": .03}
 KRIOS_BRUNO_HP = 6
+SHIELD_SWITCH = 3.0
 
 DRAFT_ART = tuple(r"""  _____
  |  !  |
@@ -196,6 +198,10 @@ JOB_ART = tuple(r"""  _____
  | $ $ |
  |  $  |
  '-----'""".splitlines())
+
+MONEY_ART = tuple(r"""  ______
+ | $100 |
+ |______|""".splitlines())
 
 # name, text catalogs with weights, phase speed multipliers, extra attacks.
 KRIOS_PHASES = {
@@ -408,7 +414,7 @@ class KriosGift:
     born_at: float
 
     def cells(self):
-        art = DRAFT_ART if self.kind == "draft" else JOB_ART
+        art = {"draft": DRAFT_ART, "job": JOB_ART}.get(self.kind, MONEY_ART)
         return glyph_cells(art, self.x, self.y)
 
 

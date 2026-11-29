@@ -874,6 +874,11 @@ const KRIOS_SWORD_LABEL = "Z ЛИБЕРАЛОВ";
 const KRIOS_GUITAR_BLINK = ["#f87171", "#fbbf24", "#34d399", "#60a5fa"];
 const KRIOS_HEAL_COLOR = "#4ade80";
 const KRIOS_HURT_COLOR = "#f87171";
+const KRIOS_SHIELD_COLOR = "#22d3ee";
+const KRIOS_MENTOR = String.raw`  ___
+ /o o\
+|  ^  |
+ \___/`.split("\n");
 const KRIOS_HAIR_COLOR = "#f97316";
 const KRIOS_HAIR_LIGHT = "#fdba74";
 const KRIOS_HAIR_SHADOW = "#7c2d12";
@@ -1943,6 +1948,7 @@ function updateUi() {
       const mode = ult.kind === "sword" && krios.sword
         ? ` (${swordMode[krios.sword.mode] || krios.sword.mode})` : "";
       const ultText = ult.state === "warning" ? `${names[ult.kind] || "УЛЬТА"}: ЗАМАХ ${Math.ceil(ult.timer)}с`
+        : ult.state === "hop" ? `${names[ult.kind] || "УЛЬТА"}: ПРЫЖОК`
         : ult.state === "active" ? `${names[ult.kind] || "УЛЬТА"}: АКТИВНО${mode}`
         : `${names[ult.kind] || "УЛЬТА"} через ${Math.ceil(ult.timer)}с`;
       const flying = krios.brunos || [];
@@ -2439,6 +2445,19 @@ function drawKrios(krios, state, color, now) {
     for (const [x, y, glyph] of hair.cells) put(glyph, x, y, hairColor);
     ctx.restore();
   }
+  const shield = krios.shield || {};
+  if (shield.cells?.length) {
+    const shieldColor = shield.hit ? KRIOS_HURT_COLOR : KRIOS_SHIELD_COLOR;
+    ctx.save();
+    ctx.shadowColor = shieldColor;
+    ctx.shadowBlur = Math.max(2, cw * .5);
+    for (const [x, y, glyph] of shield.cells) put(glyph, x, y, shieldColor);
+    ctx.restore();
+  }
+  if (krios.mentor?.active) {
+    KRIOS_MENTOR.forEach((line, i) => put(line, krios.mentor.x, krios.mentor.y + i, "#67e8f9"));
+    put("IT MENTOR", Math.max(0, krios.mentor.x - 1), Math.max(0, krios.mentor.y - 1), "#67e8f9");
+  }
   for (const text of krios.texts || []) drawKriosText(text);
   for (const guitar of krios.guitars || []) {
     for (const [x, y, glyph] of guitar.cells) put(glyph, x, y, "#b45309");
@@ -2453,7 +2472,8 @@ function drawKrios(krios, state, color, now) {
     }
   }
   for (const gift of krios.gifts || []) {
-    const label = gift.kind === "draft" ? "ПОВЕСТКА" : "ОФФЕР";
+    const label = gift.kind === "draft" ? "ПОВЕСТКА"
+      : gift.kind === "job" ? "ОФФЕР" : "100$ ОТ СЕРГЕЯ";
     for (const [x, y, glyph] of gift.cells) put(glyph, x, y, KRIOS_HEAL_COLOR);
     if (gift.cells?.length) {
       const left = Math.min(...gift.cells.map(cell => cell[0]));
