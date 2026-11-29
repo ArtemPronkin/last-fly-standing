@@ -255,9 +255,9 @@ class Revive(Upgrade):
         ally.stamina = ally.max_stamina
         # Revival keeps ability cooldowns, but cannot retain active class effects.
         ally.skills.brood = game.settings.queen_brood_initial
-        ally.skills.brood_at = game.elapsed + game.settings.queen_brood_growth_interval
+        ally.skills.brood_at = game.elapsed + game._player_settings(ally).queen_brood_growth_interval
         ally.skills.chitin = False
-        ally.skills.chitin_at = game.elapsed + game.settings.armored_chitin_regen
+        ally.skills.chitin_at = game.elapsed + game._player_settings(ally).armored_chitin_regen
         return True
 
 

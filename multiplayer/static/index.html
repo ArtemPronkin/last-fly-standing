@@ -76,6 +76,31 @@ canvas { display: block; width: 100%; height: 100%; background: #07090a; cursor:
 .panel p { margin: 0 0 12px; color: var(--muted); }
 .panel .row { margin-bottom: 12px; }
 .panel.results-panel { width: min(100%, 820px); }
+#rewardPanel { position: fixed; inset: 0; z-index: 8; padding: 24px 16px; overflow: auto;
+  background: #07090aeb; display: grid; align-content: start; justify-items: center; }
+.reward-content { width: min(100%, 960px); padding: 18px 0; }
+#rewardPanel h2 { margin: 0 0 8px; color: var(--accent); }
+#rewardPanel p { color: var(--muted); }
+.reward-group { margin-top: 24px; }
+.reward-group h3 { margin: 0 0 10px; font-size: 15px; color: #cbd5e1; }
+.reward-group.rare h3 { color: #60a5fa; }
+.reward-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.reward-card { display: flex; flex-direction: column; gap: 12px; text-align: left; padding: 18px;
+  background: #171d23; color: var(--text); border: 1px solid #6b7280; border-top: 3px solid #9ca3af; font-weight: 400; }
+.rare .reward-card { border-color: #2563eb; border-top-color: #60a5fa; background: #101f35; }
+.reward-card strong { font-size: 16px; }
+.reward-card small { color: #b6bec7; font-size: 12px; }
+.reward-card .reward-stat { display: block; padding-top: 8px; border-top: 1px solid #ffffff18; font-size: 12px; }
+.reward-card .reward-stat b { display: block; margin-top: 4px; color: #a7f3d0; font-size: 14px; }
+.reward-card[aria-pressed="true"] { border-color: #4ade80; background: #142b23; }
+.reward-card:disabled { opacity: .6; }
+.reward-card[aria-pressed="true"]:disabled { opacity: 1; color: var(--text); }
+#rewardMessage { min-height: 24px; }
+@media (max-width: 640px) {
+  .reward-cards { grid-template-columns: 1fr; }
+  .reward-card { padding: 14px; gap: 8px; }
+  #rewardPanel { padding: 12px; }
+}
 .results-waves { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 12px;
   margin-bottom: 18px; background: #fde0470a; border: 1px solid #fde04730; border-radius: 4px; color: var(--muted); }
 .results-waves strong { color: var(--accent); font-size: 32px; line-height: 1; }
@@ -645,6 +670,15 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
     <button id="skillE" class="skill" type="button"><kbd>E</kbd><span class="skill-symbol"></span><span class="skill-name"></span><span class="skill-state"></span></button>
   </section>
   <div id="status" role="status"></div>
+  <section id="rewardPanel" aria-labelledby="rewardTitle" hidden>
+    <div class="reward-content">
+      <h2 id="rewardTitle">Волна пройдена</h2>
+      <p>Выберите по одной карточке в каждой категории. Бонусы складываются и действуют до конца попытки.</p>
+      <p>Характеристики показаны без временных усилений. Обычные бонусы стрельбы действуют и на спутников.</p>
+      <div id="rewardGroups"></div>
+      <p id="rewardMessage" role="status" aria-live="polite"></p>
+    </div>
+  </section>
 </main>
 <div id="pad" aria-label="Movement controls">
   <span></span><button data-d="up" aria-label="Up">↑</button><span></span>
@@ -1262,6 +1296,8 @@ function connect(name) {
     const message = JSON.parse(event.data);
     if (message.t === "welcome") {
       myId = message.id; retry = 0;
+      $("rewardGroups").dataset.pending = "";
+      $("rewardGroups").dataset.key = "";
       store.set("sessionStorage", tokenKey(), message.token);
       $("shareLink").value = `${location.origin}/r/${message.code}`;
       $("status").textContent = "";
@@ -1270,7 +1306,7 @@ function connect(name) {
       if (message.phase !== state?.phase) {
         predicted = null;
         if (message.phase !== "playing") stopFiring();
-        if (message.phase === "cutscene") {
+        if (message.phase === "cutscene" || message.phase === "upgrading") {
           held.clear(); sentDx = sentDy = 0;
           document.querySelectorAll("#pad button").forEach(button => button.classList.remove("down"));
         }
@@ -1291,6 +1327,10 @@ function connect(name) {
       settingsResult(message);
     } else if (message.t === "class_result") {
       $("classMessage").textContent = message.ok ? "Класс выбран. До старта его можно сменить." : "Класс можно менять только между матчами.";
+    } else if (message.t === "reward_result") {
+      $("rewardGroups").dataset.pending = "";
+      $("rewardGroups").dataset.key = "";
+      if (!message.ok) $("rewardMessage").textContent = "Выбор не принят. Попробуйте ещё раз после обновления карточек.";
     } else if (message.t === "error") {
       roomMusic.stop();
       fatal = true;
@@ -1402,7 +1442,7 @@ function dash() {
   send({t: "dash"});
 }
 function syncInput() {
-  if (state?.phase === "cutscene") return;
+  if (state?.phase === "cutscene" || state?.phase === "upgrading") return;
   const dx = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
   const dy = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
   if (dx !== sentDx || dy !== sentDy) {
@@ -1412,6 +1452,7 @@ function syncInput() {
 const KEYS = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" };
 addEventListener("keydown", event => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName) || $("play").hidden) return;
+  if (state?.phase === "upgrading") return;
   if (event.code === "KeyQ" || event.code === "KeyE") {
     event.preventDefault();
     if (!event.repeat) useSkill(event.code === "KeyQ" ? "q" : "e");
@@ -1472,7 +1513,7 @@ canvas.addEventListener("pointermove", () => {
   }
 });
 function updateClassUi(me) {
-  const hero = state.classes?.find(c => c.id === me?.class_id);
+  const hero = me?.class_info || state.classes?.find(c => c.id === me?.class_id);
   const editable = ["lobby", "round_over", "match_over"].includes(state.phase);
   $("skillBar").hidden = !hero || editable;
   if (!hero) return;
@@ -1504,7 +1545,7 @@ function updateClassUi(me) {
     }));
   }
   $("heroClass").textContent = hero.name;
-  $("heroSkillStatus").textContent = state.phase === "cutscene" ? "Пауза · таймеры заморожены" : me.stunned ? "Оглушение" : !me.alive ? "Ожидание возрождения" : hero.role;
+  $("heroSkillStatus").textContent = ["cutscene", "upgrading"].includes(state.phase) ? "Пауза · таймеры заморожены" : me.stunned ? "Оглушение" : !me.alive ? "Ожидание возрождения" : hero.role;
   for (let i = 0; i < hero.skills.length; i++) {
     const skill = hero.skills[i], el = $(i === 0 ? "skillPassive" : i === 1 ? "skillQ" : "skillE");
     el.title = skill.description;
@@ -1693,13 +1734,69 @@ function renderMatchResults() {
     }));
   }
 }
+function updateRewardsUi(me) {
+  const active = state.phase === "upgrading";
+  $("rewardPanel").hidden = !active;
+  if (!active) return;
+  const rewards = me?.rewards;
+  $("rewardTitle").textContent = `Волна ${state.waves_cleared} пройдена · Улучшения`;
+  const container = $("rewardGroups");
+  const groups = rewards?.groups || [];
+  const key = `${state.round}:${rewards?.wave}:${JSON.stringify(groups)}`;
+  if (container.dataset.key !== key) {
+    container.dataset.key = key;
+    container.replaceChildren(...groups.map(group => {
+      const section = document.createElement("section");
+      section.className = `reward-group ${group.rarity}`;
+      const heading = document.createElement("h3");
+      heading.textContent = `${group.rarity === "rare" ? "РЕДКИЕ · СИНИЕ" : "ОБЫЧНЫЕ · СЕРЫЕ"} · ${group.selected ? "Выбрано" : "Выберите 1 из 3"}`;
+      const cards = document.createElement("div"); cards.className = "reward-cards";
+      for (const card of group.cards) {
+        const button = document.createElement("button");
+        button.type = "button"; button.className = "reward-card";
+        button.disabled = !!group.selected;
+        button.setAttribute("aria-pressed", String(group.selected === card.id));
+        const title = document.createElement("strong"); title.textContent = card.name;
+        const description = document.createElement("span"); description.textContent = card.description;
+        const stacks = document.createElement("small");
+        stacks.textContent = `Уже выбрано: ${card.stacks} · ${group.selected === card.id ? "Выбрано ✓" : "Уровень " + (card.stacks + 1)}`;
+        button.append(title, description, stacks);
+        for (const stat of card.stats) {
+          const line = document.createElement("span"); line.className = "reward-stat";
+          line.textContent = `${stat.label} · Сейчас: ${formatUpgradeValue(stat.current)} ${stat.unit}`;
+          const after = document.createElement("b"); after.textContent = `После выбора: ${formatUpgradeValue(stat.after)} ${stat.unit}`;
+          line.append(after); button.append(line);
+        }
+        button.addEventListener("click", () => {
+          if (state.phase !== "upgrading" || group.selected || container.dataset.pending) return;
+          if (send({t: "choose_reward", wave: rewards.wave, rarity: group.rarity, card_id: card.id})) {
+            container.dataset.pending = group.rarity;
+            for (const choice of cards.children) choice.disabled = true;
+            $("rewardMessage").textContent = "Выбор отправлен…";
+          }
+        });
+        cards.append(button);
+      }
+      section.append(heading, cards); return section;
+    }));
+  }
+  if (!container.dataset.pending) $("rewardMessage").textContent = !groups.length
+    ? "Вы присоединились между волнами. Ожидаем выбора команды."
+    : groups.every(group => group.selected)
+      ? `Вы готовы. Ожидаем: ${(rewards.waiting || []).join(", ")}`
+      : "Бой на паузе. Следующая волна начнётся, когда все сделают выбор.";
+}
+function formatUpgradeValue(value) {
+  return new Intl.NumberFormat("ru-RU", {maximumFractionDigits: value > 0 && value < .01 ? 6 : 2}).format(value);
+}
 function updateUi() {
   renderMatchResults();
   const me = state.players.find(p => p.id === myId);
   updateClassUi(me);
+  updateRewardsUi(me);
   $("staminaBar").hidden = !me;
   if (me) {
-    $("staminaValue").textContent = `${Math.floor(me.stamina)} / ${me.max_stamina}`;
+    $("staminaValue").textContent = `${Math.floor(me.stamina)} / ${Number(me.max_stamina.toFixed(1))}`;
     $("staminaFill").style.width = `${100 * me.stamina / me.max_stamina}%`;
     $("staminaHealth").setAttribute("aria-valuenow", me.stamina);
     $("staminaHealth").setAttribute("aria-valuemax", me.max_stamina);
@@ -1776,7 +1873,7 @@ function updateUi() {
   if (config.boss_type === "mentor") $("settingsSummary").textContent = `IT MENTOR · ${config.mentor_hp} HP на игрока · Лучи: толщина ${config.mentor_beam_thickness} ед., проекция ${config.mentor_beam_warning}с, атака ${config.mentor_beam_duration}с, пауза ${config.mentor_beam_cooldown}с, урон ${config.mentor_beam_damage} · Торпеды: каждые ${config.mentor_torpedo_interval}с, скорость ${config.mentor_torpedo_speed}, урон ${config.mentor_torpedo_damage} · Players ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с · Скорость игрока ${config.player_speed} · Дэш ${config.dash_cost} / ${config.stamina_max}`;
   if (config.boss_type === "krios") $("settingsSummary").textContent = `@krios2146 · ${config.krios_hp} HP на игрока · Ульты: гитары → волосы → LinkedIn → Герани → меч · Тексты каждые ${config.krios_text_interval}с, скорость ${config.krios_text_speed}, урон ${config.krios_text_damage} · Залп: ${config.krios_ult_count} снарядов каждые ${config.krios_ult_interval}с · Волосы: каждые ${config.krios_hair_interval}с, замах ${config.krios_hair_warning}с, ${config.krios_hair_duration}с, радиус ${config.krios_hair_radius}, урон ${config.krios_hair_damage} · Герани: каждые ${config.krios_drone_interval}с, скорость ${config.krios_drone_speed}, урон ${config.krios_drone_damage} · Бруно: пролёт каждые ${config.krios_bruno_interval}с · Финал ×${config.krios_frenzy_multiplier} · Меч Z ЛИБЕРАЛОВ: урон ${config.krios_sword_damage}, длина ${config.krios_sword_range}, пауза ${config.krios_sword_cooldown}с, замах ${config.krios_sword_warning}с, скорость ×${config.krios_sword_speed}`;
   if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · Препятствий ${config.zhukov_obstacle_count} · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
-  if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
+  if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После каждой волны выбор 1 из 3 обычных карточек; после каждой второй — ещё 1 из 3 редких своего класса · После выбора команды все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent += ` · 💸 Радиус ${config.mentor_money_radius} ед., ${config.mentor_money_rate} 💸/с на игрока, −½ сердца за 💸 (0 💸/с — выключено)`;
   $("settingsSummary").textContent += ` · Сердечко живёт ${config.heart_lifetime}с · Огонь ${config.fire_duration}с, снаряд ${config.fire_damage}, горение ${config.burn_dps}/с на ${config.burn_duration}с · Молния ${config.lightning_duration}с, ${config.lightning_dps}/с, разряд ${config.lightning_chain_damage} каждые ${config.lightning_chain_interval}с в радиусе ${config.lightning_chain_radius} · Облако ${config.healing_cloud_duration}с, ${config.healing_cloud_regen} ХП/с, радиус ${config.healing_cloud_radius} · Время ${config.time_slow_duration}с, −${config.time_slow_percent}% · Кофе ${config.coffee_duration}с, +${config.coffee_regen_bonus}% регена · Реанимация ${config.revive_hp} ХП, вес ${config.revive_drop_weight} · Мороз ${config.cryo_duration}с, ${config.cryo_dps}/с, −${config.cryo_slow_percent}% на ${config.cryo_slow_duration}с`;
@@ -1822,7 +1919,7 @@ function updateUi() {
   if (state.boss.type === "zhukov") {
     if (state.phase === "cutscene") {
       $("status").textContent = state.scene === "zhukov_death"
-        ? (state.settings.boss_type === "waves" ? "Следующая волна" : "Конец боя") + " через " + Math.ceil(state.timer) + "с"
+        ? (state.settings.boss_type === "waves" ? "Выбор улучшений" : "Конец боя") + " через " + Math.ceil(state.timer) + "с"
         : state.scene === "zhukov_vu_intro" ? "Выход на ВУ · Бой на паузе" : "Переход состояния · Бой на паузе";
     } else if (state.phase === "playing" && me?.alive && !state.feed) {
       const phase = zhukovVu ? "⚡ Молния обезвреживает кокосы" :

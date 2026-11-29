@@ -94,6 +94,18 @@ test("saving class settings refreshes descriptions and tooltips without changing
   assert.equal(t.$("skillPassive").querySelector(".skill-state").textContent, "2 / 3");
 });
 
+test("personal upgrade descriptions override base room descriptions in skill HUD", () => {
+  const t = setup();
+  t.state.players[0].class_info = {...t.state.classes[0], skills: t.state.classes[0].skills.map(skill =>
+    ({...skill, description: "Личное улучшение: максимум 5 спутников"}))};
+  t.state.phase = "upgrading"; t.render();
+  assert.match(t.$("skillPassive").title, /максимум 5/);
+  assert.match(t.$("heroSkillStatus").textContent, /Пауза/);
+  assert.equal(t.$("skillQ").disabled, true);
+  t.state.phase = "playing"; t.render();
+  assert.equal(t.$("skillQ").disabled, false);
+});
+
 test("queen defense outline uses the room radius with double-height rows", () => {
   const cells = [];
   const draw = vm.runInNewContext(html.slice(html.indexOf("function drawClassEffects("),
@@ -112,13 +124,15 @@ test("queen defense outline uses the room radius with double-height rows", () =>
 test("Q and E use physical keys, do not repeat and ignore text fields", () => {
   const calls = [], handlers = {};
   const context = vm.createContext({addEventListener: (key, fn) => handlers[key] = fn,
-    $: () => ({hidden: false}), held: new Set(), syncInput() {}, dash() {}, useSkill: key => calls.push(key)});
+    state: {phase: "playing"}, $: () => ({hidden: false}), held: new Set(), syncInput() {}, dash() {}, useSkill: key => calls.push(key)});
   vm.runInContext(html.slice(html.indexOf("const KEYS ="), html.indexOf('addEventListener("keyup"')), context);
   const event = {code: "KeyQ", key: "й", target: {tagName: "BODY"}, preventDefault() {}, repeat: false};
   handlers.keydown(event);
   handlers.keydown({...event, repeat: true});
   handlers.keydown({...event, code: "KeyE"});
   handlers.keydown({...event, target: {tagName: "INPUT"}});
+  vm.runInContext('state.phase = "upgrading"', context);
+  handlers.keydown({...event, code: "KeyQ"});
   assert.deepEqual(calls, ["q", "e"]);
 });
 

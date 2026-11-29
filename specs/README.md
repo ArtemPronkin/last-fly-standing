@@ -9,6 +9,7 @@
 | Волны, счётчик, добавление босса | [waves.md](waves.md), [architecture.md](architecture.md) | `encounters.py`, `ENCOUNTERS`, `Game._begin_wave()` |
 | Послематчевые рейтинги урона и выживания | [statistics.md](statistics.md), [waves.md](waves.md) | `Game.match_results`, `Game._damage_boss()`, `renderMatchResults()` |
 | Классы, пассивки, Q/E, выбор персонажа | [classes.md](classes.md), [architecture.md](architecture.md) | `fly_classes.py`, `Game`, клиентская панель навыков |
+| Карточки между волнами, стаки и личные характеристики | [progression.md](progression.md), [waves.md](waves.md) | `progression.py`, `Game`, экран карточек |
 | Новая атака, фаза, движение или урон | [gameplay.md](gameplay.md) | `multiplayer/game.py` |
 | Сердечки, лазеры игрока, ядерка и новые улучшения | [pickups.md](pickups.md), [settings.md](settings.md) | `pickups.py`, `UPGRADES`, `Game._damage_boss()` |
 | IT MENTOR, тройные лучи и торпеды | [mentor.md](mentor.md) | `Game._tick_mentor()`, `Torpedo`, клиентский `MENTOR` |

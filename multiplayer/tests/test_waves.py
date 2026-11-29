@@ -7,6 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import game as g
 from encounters import Encounter, WaveRotation
+from reward_helpers import choose_rewards
 
 
 def fighting(seed=8, players=2):
@@ -22,6 +23,12 @@ def fighting(seed=8, players=2):
 
 
 def defeat_boss(game):
+    finish_boss(game)
+    assert game.phase == g.UPGRADING
+    choose_rewards(game)
+
+
+def finish_boss(game):
     width, height = game.boss_size
     if game.boss_type == "krios":
         game._damage_boss("boss", game.boss_hp)
@@ -158,6 +165,8 @@ def test_timur_phases_and_both_final_bosses_are_one_wave():
     assert game.wave == 1 and game.phase == g.PLAYING
     game.bruno_active = False
     game._resolve_round()
+    assert game.phase == g.UPGRADING and game.waves_cleared == 1
+    choose_rewards(game)
     assert game.wave == 2 and game.waves_cleared == 1 and game.phase == g.COUNTDOWN
     assert not game.final_phase and not game.bruno_summoned and not game.turnstiles_active
 
@@ -173,6 +182,8 @@ def test_zhukov_death_finishes_once_after_full_animation_even_with_disconnect():
     assert game.wave == 1 and game.waves_cleared == 0
     game._resolve_round()
     game.tick(.01)
+    assert game.phase == g.UPGRADING
+    choose_rewards(game)
     assert game.phase == g.COUNTDOWN and game.wave == 2 and game.waves_cleared == 1
     game._resolve_round()
     assert game.wave == 2 and game.waves_cleared == 1
@@ -336,6 +347,14 @@ def test_websocket_clients_share_waves_and_restart_while_other_room_is_isolated(
             game._resolve_round()
             if game.scene == "zhukov_death":
                 game.tick(g.DEATH_SECONDS)
+            for ws in (host, guest):
+                state = receive(ws, lambda s: s.get("phase") == g.UPGRADING)
+                player_id = host_id if ws is host else next(p.id for p in game.connected() if p.id != host_id)
+                offer = next(p for p in state["players"] if p["id"] == player_id)["rewards"]
+                for group in offer["groups"]:
+                    ws.send_json({"t": "choose_reward", "wave": offer["wave"], "rarity": group["rarity"],
+                                  "card_id": group["cards"][0]["id"], "id": host_id})
+                    assert receive(ws, lambda s: s["t"] == "reward_result")["ok"]
             for ws in (host, guest):
                 state = receive(ws, lambda s: s["t"] == "state" and s["wave"] == 2)
                 assert state["waves_cleared"] == 1 and all(p["alive"] for p in state["players"])

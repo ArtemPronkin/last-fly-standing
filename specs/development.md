@@ -47,6 +47,7 @@ node --test multiplayer/tests/test_zhukov_client.cjs
 node --test multiplayer/tests/test_krios_client.cjs
 node --test multiplayer/tests/test_waves_client.cjs
 node --test multiplayer/tests/test_classes_client.cjs
+node --test multiplayer/tests/test_progression_client.cjs
 ```
 
 На Linux/macOS команда pytest такая же с `.venv/bin/python`.
@@ -59,6 +60,7 @@ node --test multiplayer/tests/test_classes_client.cjs
 | Состав Docker-контекста, локальные импорты, данные и SSH-архив | `test_packaging.py` |
 | Волны, рост итоговых ХП и его настройка, уникальные круги, восстановление, результат, сброс, расширение каталога и WebSocket | `test_waves.py`, `test_waves_client.cjs` |
 | Базовое движение, стрелы, выстрелы | `test_game.py` |
+| Карточки, повторный выбор, личные характеристики, сохранение бонусов и пауза команды | `test_progression.py`, `test_progression_client.cjs`, `test_waves.py`; браузер: 3/6 карточек, ожидание команды, HUD, возобновление и узкий экран |
 | Прицел мышью/касанием, прямой полёт и блокировка снарядов | `test_shooting.py`, `test_shooting_client.cjs` |
 | Выбор IT MENTOR, лучи, торпеды, пороги ХП и ASCII-анимация | `test_mentor.py`, `test_mentor_client.cjs` |
 | Жуков: методичка, стан, вопросы, лечение и финал | `test_zhukov.py`, `test_zhukov_client.cjs`, `test_shooting_client.cjs` |

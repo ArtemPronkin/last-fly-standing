@@ -58,12 +58,12 @@ test("catalog supplies new training options and spectator waits for next wave", 
   assert.equal($("count").hidden, true);
 });
 
-test("Zhukov death scene promises next wave in endless mode", () => {
+test("Zhukov death scene promises upgrade selection in endless mode", () => {
   const {state, $, update} = setup();
   state.boss.type = "zhukov"; state.boss.name = "Кирилл Жуков";
   state.zhukov = {state: "vu"}; state.phase = "cutscene"; state.scene = "zhukov_death"; state.message = "";
   update();
-  assert.match($("status").textContent, /Следующая волна через 3с/);
+  assert.match($("status").textContent, /Выбор улучшений через 3с/);
   state.settings.boss_type = "zhukov";
   update();
   assert.match($("status").textContent, /Конец боя через 3с/);

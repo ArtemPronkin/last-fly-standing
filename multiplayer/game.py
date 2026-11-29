@@ -12,6 +12,7 @@ from itertools import count
 from pickups import (PickupSystem, Effect, UPGRADES, PICKUP_RADIUS, FIRE_LEASE,
                      UPGRADE_LIMITS, BEAM_WEAPONS, WEAPON_UPGRADES, WAVE_VALUE_MULTIPLIERS)
 from fly_classes import CLASS_LIMITS, CLASS_INTEGER_FIELDS, ClassState, FlyClassRules, class_catalog
+from progression import ProgressionRules, UPGRADING, BALL_SPEED
 from encounters import (Encounter, TimurEncounter, MentorEncounter, KriosEncounter,
                         ZhukovEncounter, WaveRotation)
 from zhukov import (ZHUKOV_W, ZHUKOV_H, BOOK_ART, QUESTIONS, ENGLISH_QUESTIONS,
@@ -78,7 +79,6 @@ ABSORPTION_SECONDS = 4.0
 FINAL_INTRO_SECONDS = 4.0
 FINAL_INTRO_TEXT = "НАКОНЕЦ-ТО ПРО МЕНЯ НЕ ЗАБЫЛИ"
 ATTACK_COOLDOWN = 0.5
-BALL_SPEED = 70.0
 
 MENTOR_ART = tuple(r"""      .-~~~~~-.
     .'  ////// `.
@@ -553,6 +553,9 @@ class Player:
     participated: bool = False
     class_id: str = "ace"
     skills: ClassState = field(default_factory=ClassState)
+    bonuses: dict[str, int] = field(default_factory=dict)
+    reward_offers: dict[str, list[str]] = field(default_factory=dict)
+    reward_choices: dict[str, str] = field(default_factory=dict)
     rewind_history: list[tuple[float, float, float, float]] = field(default_factory=list)
     rewind_until: float = 0
     rewind_count: int = 0
@@ -771,7 +774,7 @@ class Turnstile:
                 (self.dy > 0 and cy - TURNSTILE_RADIUS / 2 - 1 >= H))
 
 
-class Game(FlyClassRules):
+class Game(FlyClassRules, ProgressionRules):
     def __init__(self, rng: random.Random | None = None):
         self.rng = rng or random.Random()
         self._simulating_combat = False
@@ -802,7 +805,7 @@ class Game(FlyClassRules):
             player.learning_until = 0.0
             player.learning_building = None
             player.learning_contacts.clear()
-            player.skills = self._new_class_state()
+            player.skills = self._new_class_state(player=player)
         self.boss_type = boss_type or (next(iter(ENCOUNTERS)) if self.settings.boss_type == "waves"
                                        else self.settings.boss_type)
         self.zhukov_obstacles = []
@@ -988,10 +991,11 @@ class Game(FlyClassRules):
         if self.host_id == pid:
             self.host_id = next(
                 (q.id for q in self.players.values() if q.connected), None)
+        self._resume_after_rewards()
 
     def set_input(self, pid: int, dx: int, dy: int) -> None:
         p = self.players.get(pid)
-        if p is not None and self.phase != CUTSCENE:
+        if p is not None and self.phase not in (CUTSCENE, UPGRADING):
             p.dx, p.dy = dx, dy
 
     def attack(self, pid: int, target_x: object = None, target_y: object = None) -> bool:
@@ -1011,14 +1015,15 @@ class Game(FlyClassRules):
         if distance <= 1e-9:
             return False
         kind = self._weapon_kind(p)
-        damage = self.scaled_setting("fire_damage") if kind == "fire" else 1
+        stats = self._player_settings(p)
+        damage = self.scaled_setting("fire_damage") if kind == "fire" else stats.normal_damage
         self.class_aim(pid, target_x, target_y)
         origins = [((x, y), 1.0)]
         if not self._queen_defending(p):
             origins.extend((position, self._brood_power(p)) for position in self._brood_positions(p))
         for (sx, sy), power in origins:
-            self.balls.append(Ball(float(sx), float(sy), BALL_SPEED * to_x / distance,
-                                   BALL_SPEED * to_y / distance, p.color, p.id, kind,
+            self.balls.append(Ball(float(sx), float(sy), stats.ball_speed * to_x / distance,
+                                   stats.ball_speed * to_y / distance, p.color, p.id, kind,
                                    damage * power, p.class_id == "ace" and p.skills.e_until > self.elapsed,
                                    power=power))
         p.next_attack_at = self.elapsed + self._class_attack_cooldown(p)
@@ -1081,8 +1086,9 @@ class Game(FlyClassRules):
         if not player or not self._has_effect(player, "mutation") or target not in self._vulnerable_bosses():
             return []
         heading = math.atan2(vy * 2, vx)
-        return [Ball(x, y, math.cos(heading + sign * math.radians(self.settings.mutation_angle)) * BALL_SPEED,
-                     math.sin(heading + sign * math.radians(self.settings.mutation_angle)) * BALL_SPEED / 2,
+        speed = self._player_settings(player).ball_speed
+        return [Ball(x, y, math.cos(heading + sign * math.radians(self.settings.mutation_angle)) * speed,
+                     math.sin(heading + sign * math.radians(self.settings.mutation_angle)) * speed / 2,
                      player.color, player.id, kind, damage * self.settings.mutation_damage_multiplier,
                      mutated=True, ignore_target=target, power=power * self.settings.mutation_damage_multiplier)
                 for sign in (-1, 1)]
@@ -1262,6 +1268,9 @@ class Game(FlyClassRules):
             player.damage_dealt = 0
             player.survival_time = 0.0
             player.participated = False
+            player.bonuses.clear()
+            player.reward_offers.clear()
+            player.reward_choices.clear()
         self.wave = self.waves_cleared = 0
         self.rotation = WaveRotation()
         self._begin_wave(new_match=True)
@@ -1278,13 +1287,16 @@ class Game(FlyClassRules):
         for p in self.players.values():
             p.alive = False
             p.hp = 0
-            p.max_hp = self.settings.player_hp
+            stats = self._player_settings(p)
+            p.reward_offers.clear()
+            p.reward_choices.clear()
+            p.max_hp = stats.player_hp
             p.hit_until = 0.0
             p.in_mouth = False
             p.dx = p.dy = 0
             p.next_attack_at = 0.0
             p.stunned_until = 0.0
-            p.stamina = p.max_stamina = self.settings.stamina_max
+            p.stamina = p.max_stamina = stats.stamina_max
             p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
         # Alternate sides so odd groups differ by only one player.
         width, _ = self.boss_size
@@ -1361,9 +1373,11 @@ class Game(FlyClassRules):
         self._end_defeat()
 
     def _finish_encounter(self) -> None:
+        if self.phase not in (PLAYING, COUNTDOWN, CUTSCENE):
+            return
         self.waves_cleared += 1
         if self.settings.boss_type == "waves" and self.connected():
-            self._begin_wave()
+            self._begin_rewards()
             return
         if self.settings.boss_type == "waves":
             self._end_defeat()
@@ -1662,7 +1676,7 @@ class Game(FlyClassRules):
                     break
 
     def tick(self, dt: float = TICK) -> None:
-        if self.phase in (COUNTDOWN, PLAYING, CUTSCENE):
+        if self.phase in (COUNTDOWN, PLAYING, CUTSCENE, UPGRADING):
             self.music_elapsed += dt
         if self.phase != PLAYING or dt <= 0:
             self._tick(dt)
@@ -1707,10 +1721,12 @@ class Game(FlyClassRules):
             if self.bruno_active:
                 step = self._bruno_step_limit(min(step, TICK))
             self._tick(step)
+            if self.phase != PLAYING:
+                break
             for p in self.alive():
                 coffee = p.effects.get("coffee")
                 multiplier = 1 + self.settings.coffee_regen_bonus / 100 if coffee and coffee.expires_at > self.elapsed - step + 1e-9 else 1
-                p.stamina = min(p.max_stamina, p.stamina + self.settings.stamina_regen * multiplier * step)
+                p.stamina = min(p.max_stamina, p.stamina + self._player_settings(p).stamina_regen * multiplier * step)
                 was_dashing = p.dash_remaining > 0
                 p.dash_remaining = max(0.0, p.dash_remaining - step)
                 if p.dash_remaining < 1e-9:
@@ -1724,6 +1740,8 @@ class Game(FlyClassRules):
                 self._prepare_bruno_laser()
 
     def _tick(self, dt: float) -> None:
+        if self.phase == UPGRADING:
+            return
         if self.phase == CUTSCENE:
             if self.encounter.tick_scene(self, dt):
                 return
@@ -3955,7 +3973,7 @@ class Game(FlyClassRules):
             player_travel = max(player_travel, math.hypot(p.x - px, (p.y - py) * 2))
             if p.connected and p.class_id == "armored" and p.skills.q_until > at + 1e-9:
                 # Enclose the entire moving arc, including integer-cell rounding.
-                radius = self.settings.armored_barrier_radius
+                radius = self._player_settings(p).armored_barrier_radius
                 barriers.append((p, (left + 3 - radius - 1, top + 2 - radius / 2 - 1,
                                      right + 3 + radius + 1, bottom + 2 + radius / 2 + 1)))
         lightning_paths = {}
@@ -4098,8 +4116,8 @@ class Game(FlyClassRules):
             return True  # A blocked hit is consumed, unlike an invulnerable dash.
         if amount >= p.hp and self._try_rewind(p):
             return True
-        p.skills.chitin_at = self.elapsed + self.settings.armored_chitin_regen
-        p.skills.brood_at = self.elapsed + self.settings.queen_brood_growth_interval
+        p.skills.chitin_at = self.elapsed + self._player_settings(p).armored_chitin_regen
+        p.skills.brood_at = self.elapsed + self._player_settings(p).queen_brood_growth_interval
         if p.class_id == "queen":
             p.skills.brood = max(0, p.skills.brood - self.settings.queen_brood_loss)
         p.hp = max(0, round(p.hp - amount, 6))
@@ -4243,7 +4261,7 @@ class Game(FlyClassRules):
                              if self.match_results is not None else None,
             "encounters": [{"id": key, "name": boss.name} for key, boss in ENCOUNTERS.items()],
             "classes": class_catalog(self.settings),
-            "music": {"playing": self.phase in (COUNTDOWN, PLAYING, CUTSCENE),
+            "music": {"playing": self.phase in (COUNTDOWN, PLAYING, CUTSCENE, UPGRADING),
                       "position": round(self.music_elapsed, 3), "seed": self.music_seed},
             "scene": self.scene,
             "turnstiles_active": self.turnstiles_active,
@@ -4402,6 +4420,8 @@ class Game(FlyClassRules):
             "players": [{
                 "id": p.id, "name": p.name, "color": p.color,
                 "class_id": p.class_id, "skills": self._class_snapshot(p),
+                "class_info": next(c for c in class_catalog(self._player_settings(p)) if c["id"] == p.class_id),
+                "bonuses": dict(p.bonuses), "rewards": self._rewards_snapshot(p),
                 "attack_cooldown": self._class_attack_cooldown(p),
                 "player_speed": self._class_speed(p), "dash_cost": self._class_dash_cost(p),
                 "x": math.floor(p.x * 10) / 10, "y": math.floor(p.y * 10) / 10,

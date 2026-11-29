@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 import game as g
 from app import ROOMS, app
 from pickups import Effect, UPGRADES
+from reward_helpers import choose_rewards
 
 
 def fighting(mode="mentor"):
@@ -62,6 +63,7 @@ def test_survival_and_damage_accumulate_across_waves_and_revival():
     game._damage(guest, guest.max_hp, "down")
     game.tick(.5)
     game._finish_encounter()
+    choose_rewards(game)
     assert game.wave == 2 and game.waves_cleared == 1 and guest.alive
     assert host.damage_dealt == 3
     assert game.snapshot()["match_results"] is None
@@ -164,6 +166,7 @@ def test_late_player_joins_rankings_after_first_wave_on_arena():
     late = game.add_player("Late")
     game.tick(.2)
     game._finish_encounter()
+    choose_rewards(game)
     game.tick(g.COUNTDOWN_SECONDS)
     game.tick(.1)
     results = lose(game)
