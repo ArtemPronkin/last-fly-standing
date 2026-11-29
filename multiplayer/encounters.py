@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from krios import JUMP_INTERVAL
+
 if TYPE_CHECKING:
     import random
     from game import Game
@@ -68,14 +70,40 @@ class MentorEncounter(Encounter):
         game._mentor_health_bursts()
 
 
+class KriosEncounter(Encounter):
+    def reset(self, game: Game) -> None:
+        game.krios_phase = 1
+        game.krios_chocolate = False
+        game._stop_krios_attacks()
+        game.krios_text_timer = .6
+        game.krios_ult_timer = game.settings.krios_ult_interval
+        game.krios_bruno_timer = game.settings.krios_bruno_interval
+        game.krios_jump_timer = JUMP_INTERVAL
+        game.krios_hair_timer = game.settings.krios_hair_interval
+
+    def tick(self, game: Game, dt: float) -> None:
+        game._tick_krios(dt)
+
+    def step_limit(self, game: Game, step: float) -> float:
+        return game._krios_step_limit(step)
+
+    def on_hit(self, game: Game) -> None:
+        game._advance_krios_phase()
+
+    def tick_scene(self, game: Game, dt: float) -> bool:
+        return game._tick_krios_scene(dt)
+
+
 class ZhukovEncounter(Encounter):
     def tick_scene(self, game: Game, dt: float) -> bool:
         game._tick_zhukov_scene(dt)
         return True
 
     def step_limit(self, game: Game, step: float) -> float:
-        step = min(step, 1 / 30, max(1e-9, game.zhukov_stage_timer),
-                   max(1e-9, game.zhukov_question_timer))
+        step = min(step, 1 / 30, max(1e-9, game.zhukov_question_timer))
+        if game.zhukov_state == "vu":
+            return game._zhukov_vu_step_limit(step)
+        step = min(step, max(1e-9, game.zhukov_stage_timer))
         return min(step, game.zhukov_book_timer) if game.zhukov_book_timer > 1e-9 else step
 
     def on_hit(self, game: Game) -> None:

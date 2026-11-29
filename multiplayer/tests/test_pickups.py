@@ -265,7 +265,7 @@ def test_nuke_targets_bruno_while_timur_writes_and_nearest_in_final():
     assert game.boss_hp == 240 and game.bruno_hp == 120
 
 
-@pytest.mark.parametrize("boss,scene", [("timur", "turnstile_absorb"), ("zhukov", "zhukov_death")])
+@pytest.mark.parametrize("boss,scene", [("timur", "turnstile_absorb"), ("zhukov", "zhukov_vu_intro")])
 def test_multiple_nukes_stop_after_first_cutscene(boss, scene):
     game, player = fighting(boss, nuke_damage_percent=100)
     game.turnstiles_active = boss == "timur"

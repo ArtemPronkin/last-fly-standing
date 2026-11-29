@@ -12,16 +12,42 @@ from itertools import count
 from pickups import (PickupSystem, Effect, UPGRADES, PICKUP_RADIUS, FIRE_LEASE,
                      UPGRADE_LIMITS, BEAM_WEAPONS, WEAPON_UPGRADES, WAVE_VALUE_MULTIPLIERS)
 from fly_classes import CLASS_LIMITS, CLASS_INTEGER_FIELDS, ClassState, FlyClassRules, class_catalog
-from encounters import Encounter, TimurEncounter, MentorEncounter, ZhukovEncounter, WaveRotation
-from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
-                    TERMINATOR_ART, QUESTIONS, TheoryQuestion, FlyingKeyboard,
-                    glyph_cells, BOOK_WINDUP, BOOK_SWING, DRINK_SECONDS, RETURN_SECONDS, DEATH_SECONDS)
+from encounters import (Encounter, TimurEncounter, MentorEncounter, KriosEncounter,
+                        ZhukovEncounter, WaveRotation)
+from zhukov import (ZHUKOV_W, ZHUKOV_H, BOOK_ART, QUESTIONS, ENGLISH_QUESTIONS,
+                    QUESTION_TRANSLATIONS, TheoryQuestion, FlyingKeyboard, Coconut,
+                    glyph_cells, BOOK_WINDUP, BOOK_SWING, DRINK_SECONDS, RETURN_SECONDS,
+                    VU_INTRO_SECONDS, DEATH_SECONDS, COCONUT_FALL_SPEED, COCONUT_INTERVAL,
+                    COCONUT_CRACK_SECONDS, COCONUT_SHAPE, COCONUT_RADIUS, COCONUT_DAMAGE,
+                    COCONUT_EFFECT_SECONDS)
+from krios import (KRIOS_NAME, KRIOS_W, KRIOS_H, KRIOS_PHASES, KRIOS_SWORD_LABEL,
+                   HAIR_STRANDS, HAIR_HIT_INTERVAL, HAIR_HEAD_ROW, SWORD_ACTIVE,
+                   SWORD_MODES, SWORD_SWEEP, SWORD_SPIN, ULT_WARNING,
+                   JUMP_INTERVAL, JUMP_TIME,
+                   DRONE_TURN_RATE, DRONE_LIFETIME, LINKEDIN_SUBSCRIPTIONS,
+                   KriosText, KriosDrone, KriosGuitar, KriosBruno, phase_for_health)
 
 W, H = 200, 60
 TICK = 1 / 30
 ZHUKOV_OBSTACLE_LABELS = ("Яндекс.Практикум", "Skillbox", "Java Роадмап")
+ZHUKOV_INTERVIEW_LABELS = ("Интервьюер", "Рекрутер", "Project Maneger")
 ZHUKOV_OBSTACLE_W, ZHUKOV_OBSTACLE_H = 19, 5
 ZHUKOV_OBSTACLE_SLOTS = tuple((x, y) for x in (4, 65, 115, 180) for y in (10, 21, 40, 53))
+ZHUKOV_OBSTACLE_SPEED = 8.0  # Screen units per second.
+ZHUKOV_CRATE_MIN_Y = 10.0
+ZHUKOV_BUILDING_MIN_Y = 11.0  # Keep buildings and their labels clear of the HUD.
+ZHUKOV_ORBIT_RADIUS = 40.0
+ZHUKOV_ORBIT_SPEED = 0.12
+ZHUKOV_LEARNING_SECONDS = 1.0
+ZHUKOV_BOOST_SECONDS = 3.0
+ZHUKOV_BOOST_SPEED = 2.0
+ZHUKOV_BOOST_COOLDOWN = 0.25
+ZHUKOV_SCENES = {
+    "zhukov_drink": (DRINK_SECONDS, "Прибухнуть перед собесом…"),
+    "zhukov_return": (RETURN_SECONDS, "Мы напишем вам позже"),
+    "zhukov_vu_intro": (VU_INTRO_SECONDS, "I will be back"),
+    "zhukov_death": (DEATH_SECONDS, ""),
+}
 
 MIN_PLAYERS = 1
 PLAYER_MAX_HP = 3
@@ -166,6 +192,7 @@ CUTSCENE = "cutscene"
 ENCOUNTERS = {
     "timur": TimurEncounter("Тимур и Bruno", (MAN_W, MAN_H), "boss_hp", "_tick_timur"),
     "mentor": MentorEncounter("IT MENTOR", (MENTOR_W, MENTOR_H), "mentor_hp", "_tick_mentor"),
+    "krios": KriosEncounter(KRIOS_NAME, (KRIOS_W, KRIOS_H), "krios_hp", "_tick_krios"),
     "zhukov": ZhukovEncounter("Кирилл Жуков", (ZHUKOV_W, ZHUKOV_H), "zhukov_hp", "_tick_zhukov", finish_without_players=True),
 }
 
@@ -280,6 +307,29 @@ class RoomSettings:
     mentor_torpedo_interval: float = 3.0
     mentor_torpedo_speed: float = 36.0
     mentor_torpedo_damage: int = 1
+    krios_hp: int = 300
+    krios_speed: float = 16.0
+    krios_text_interval: float = 1.0
+    krios_text_speed: float = 16.0
+    krios_text_damage: int = 1
+    krios_hair_interval: float = 12.0
+    krios_hair_warning: float = 1.0
+    krios_hair_duration: float = 2.2
+    krios_hair_speed: float = 3.0
+    krios_hair_radius: float = 30.0
+    krios_hair_damage: int = 1
+    krios_drone_interval: float = 6.0
+    krios_drone_speed: float = 20.0
+    krios_drone_damage: int = 1
+    krios_ult_interval: float = 8.0
+    krios_ult_count: int = 3
+    krios_bruno_interval: float = 12.0
+    krios_frenzy_multiplier: float = 4.0
+    krios_sword_cooldown: float = 3.0
+    krios_sword_range: float = 44.0
+    krios_sword_damage: int = 1
+    krios_sword_warning: float = .6
+    krios_sword_speed: float = .9
     player_hp: int = PLAYER_MAX_HP
     player_speed: float = FLY_SPEED_X
     stamina_max: float = STAMINA_MAX
@@ -334,6 +384,29 @@ class RoomSettings:
             "mentor_torpedo_interval": (0.1, 60),
             "mentor_torpedo_speed": (1, 200),
             "mentor_torpedo_damage": (0, 10000),
+            "krios_hp": (1, 10000),
+            "krios_speed": (0, 200),
+            "krios_text_interval": (.2, 10),
+            "krios_text_speed": (1, 100),
+            "krios_text_damage": (0, 10000),
+            "krios_hair_interval": (1, 120),
+            "krios_hair_warning": (.1, 10),
+            "krios_hair_duration": (.1, 30),
+            "krios_hair_speed": (.1, 20),
+            "krios_hair_radius": (1, 80),
+            "krios_hair_damage": (0, 10000),
+            "krios_drone_interval": (.1, 60),
+            "krios_drone_speed": (1, 200),
+            "krios_drone_damage": (0, 10000),
+            "krios_ult_interval": (1, 60),
+            "krios_ult_count": (1, 20),
+            "krios_bruno_interval": (1, 120),
+            "krios_frenzy_multiplier": (1, 10),
+            "krios_sword_cooldown": (.1, 30),
+            "krios_sword_range": (1, 120),
+            "krios_sword_damage": (0, 10000),
+            "krios_sword_warning": (.1, 5),
+            "krios_sword_speed": (.1, 5),
             "player_hp": (1, 10000),
             "player_speed": (1, 200),
             "stamina_max": (1, 10000),
@@ -376,6 +449,8 @@ class RoomSettings:
             if key in CLASS_INTEGER_FIELDS or key in ("fire_damage", "lightning_chain_damage", "revive_hp",
                        "zhukov_hp", "zhukov_obstacle_count", "zhukov_book_damage", "zhukov_question_damage", "zhukov_keyboard_damage",
                        "mentor_hp", "mentor_beam_damage", "mentor_torpedo_damage",
+                       "krios_hp", "krios_text_damage", "krios_hair_damage",
+                       "krios_drone_damage", "krios_ult_count", "krios_sword_damage",
                        "player_hp", "boss_hp", "bruno_hp", "arrow_damage",
                        "tongue_damage", "mouth_damage", "laser_damage", "turnstile_damage", "arrow_ramp_seconds"):
                 if value != int(value):
@@ -450,6 +525,9 @@ class Player:
     dash_vx: float = 0.0
     dash_vy: float = 0.0
     stunned_until: float = 0.0
+    learning_until: float = 0.0
+    learning_building: int | None = None
+    learning_contacts: set[int] = field(default_factory=set)
     effects: dict[str, Effect] = field(default_factory=dict)
     fire_until: float = 0.0
     fire_aim: tuple[float, float] = (0.0, 0.0)
@@ -519,6 +597,58 @@ def segment_polygon_hit(x: float, y: float, end_x: float, end_y: float,
         if enter > leave:
             return None
     return enter
+
+
+def move_solid_rect(x, y, width, height, dx, dy, blockers):
+    """Sweep a rectangle axis by axis, sliding along solids and arena edges.
+
+    Blockers contain (x, y, width, height, tag); returned tags identify actual
+    contacts, including a contact exactly at the end of the path.
+    """
+    contacts = set()
+    nx = max(0.0, min(W - width, x + dx))
+    for bx, by, bw, bh, tag in blockers:
+        if y < by + bh - 1e-9 and y + height > by + 1e-9:
+            if dx > 0 and x + width <= bx + 1e-9 and nx + width >= bx - 1e-9:
+                boundary = bx - width
+                if boundary < nx - 1e-9:
+                    contacts.clear()
+                if boundary <= nx + 1e-9:
+                    nx = min(nx, boundary)
+                    contacts.add(tag)
+            elif dx < 0 and x >= bx + bw - 1e-9 and nx <= bx + bw + 1e-9:
+                boundary = bx + bw
+                if boundary > nx + 1e-9:
+                    contacts.clear()
+                if boundary >= nx - 1e-9:
+                    nx = max(nx, boundary)
+                    contacts.add(tag)
+    ny = max(0.0, min(H - height, y + dy))
+    y_contacts = set()
+    for bx, by, bw, bh, tag in blockers:
+        if nx < bx + bw - 1e-9 and nx + width > bx + 1e-9:
+            if dy > 0 and y + height <= by + 1e-9 and ny + height >= by - 1e-9:
+                boundary = by - height
+                if boundary < ny - 1e-9:
+                    y_contacts.clear()
+                if boundary <= ny + 1e-9:
+                    ny = min(ny, boundary)
+                    y_contacts.add(tag)
+            elif dy < 0 and y >= by + bh - 1e-9 and ny <= by + bh + 1e-9:
+                boundary = by + bh
+                if boundary > ny + 1e-9:
+                    y_contacts.clear()
+                if boundary >= ny - 1e-9:
+                    ny = max(ny, boundary)
+                    y_contacts.add(tag)
+    return nx, ny, contacts | y_contacts
+
+
+def solid_rects_touch(a, b):
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    return (ax <= bx + bw + 1e-7 and ax + aw >= bx - 1e-7 and
+            ay <= by + bh + 1e-7 and ay + ah >= by - 1e-7)
 
 
 @dataclass
@@ -643,12 +773,25 @@ class Game(FlyClassRules):
         for player in self.players.values():
             player.effects.clear()
             player.fire_until = 0.0
+            player.learning_until = 0.0
+            player.learning_building = None
+            player.learning_contacts.clear()
             player.skills = self._new_class_state()
         self.boss_type = boss_type or (next(iter(ENCOUNTERS)) if self.settings.boss_type == "waves"
                                        else self.settings.boss_type)
         self.zhukov_obstacles = []
+        self._previous_obstacles = []
+        self._dash_ended_at = {}
+        self.zhukov_boost_until = 0.0
+        self.zhukov_contacts: set[int] = set()
+        self._zhukov_step_contacts: set[int] = set()
+        self.zhukov_waypoint: tuple[float, float] | None = None
         self.questions: list[TheoryQuestion] = []
         self.flying_keyboards: list[FlyingKeyboard] = []
+        self.coconuts: list[Coconut] = []
+        self.coconut_effects = []
+        self.zhukov_coconut_timer = .3
+        self.zhukov_vu_goal: tuple[float, float] | None = None
         self.zhukov_state = "preparation"
         self.zhukov_stage_timer = self.settings.zhukov_stage_duration
         self.zhukov_question_timer = .4
@@ -671,6 +814,36 @@ class Game(FlyClassRules):
         self.mentor_money_particles: list[tuple[float, float, float]] = []
         self.mentor_torpedo_timer = self.settings.mentor_torpedo_interval
         self.mentor_bursts = 0
+        self.krios_phase = 1
+        self.krios_chocolate = False
+        self.krios_texts: list[KriosText] = []
+        self.krios_drones: list[KriosDrone] = []
+        self.krios_guitars: list[KriosGuitar] = []
+        self.krios_brunos: list[KriosBruno] = []
+        self.krios_ult_state = "idle"
+        self.krios_ult_timer = 0.0
+        self.krios_ult_kind = "guitars"
+        self.krios_hair_state = "idle"
+        self.krios_hair_timer = 0.0
+        self.krios_hair_angle = 0.0
+        self.krios_hair_next_hit: dict[int, float] = {}
+        self.krios_text_timer = 0.0
+        self.krios_sword_state = "idle"
+        self.krios_sword_timer = 0.0
+        self.krios_sword_cooldown = 0.0
+        self.krios_sword_angle = 0.0
+        self.krios_sword_start_angle = 0.0
+        self.krios_sword_mode = "slash"
+        self.krios_sword_spin_direction = 1
+        self.krios_sword_target: int | None = None
+        self.krios_sword_hit_players: set[int] = set()
+        self.krios_jump_timer = 0.0
+        self.krios_jump_remaining = 0.0
+        self.krios_jump_from = (0.0, 0.0)
+        self.krios_jump_to = (0.0, 0.0)
+        self.krios_bruno_timer = 0.0
+        self.krios_bruno_fired = False
+        self.bruno_flyby = False
         self.arrows: list[Arrow] = []
         self.turnstiles: list[Turnstile] = []
         self.turnstiles_active = False
@@ -887,7 +1060,8 @@ class Game(FlyClassRules):
     def dash(self, pid: int) -> bool:
         p = self.players.get(pid)
         if (self.phase != PLAYING or p is None or not p.alive or not p.connected or
-                self.elapsed < p.stunned_until or p.dash_remaining > 0 or p.stamina + 1e-9 < self._class_dash_cost(p)):
+                self.elapsed < p.stunned_until or self.elapsed < p.learning_until or
+                p.dash_remaining > 0 or p.stamina + 1e-9 < self._class_dash_cost(p)):
             return False
         dx, dy = (p.dx, p.dy) if p.dx or p.dy else (0, -1)
         length = math.hypot(dx, dy)
@@ -986,9 +1160,11 @@ class Game(FlyClassRules):
                 p.y = max(0.0, min(H - FLY_H, p.y))
         if boss_type == "zhukov":
             slots = self.rng.sample(ZHUKOV_OBSTACLE_SLOTS, self.settings.zhukov_obstacle_count)
-            self.zhukov_obstacles = [{"x": x, "y": y, "w": ZHUKOV_OBSTACLE_W,
+            self.zhukov_obstacles = [{"x": x, "y": max(y, ZHUKOV_BUILDING_MIN_Y) if i % 2 else y, "w": ZHUKOV_OBSTACLE_W,
                                       "h": ZHUKOV_OBSTACLE_H,
-                                      "label": self.rng.choice(ZHUKOV_OBSTACLE_LABELS), "style": i % 2}
+                                      "label": self.rng.choice(ZHUKOV_OBSTACLE_LABELS), "style": i % 2,
+                                      "angle": self.rng.uniform(0, math.tau),
+                                      "orbit": 0.0}
                                      for i, (x, y) in enumerate(slots)]
         self.phase = COUNTDOWN
         self.timer = COUNTDOWN_SECONDS
@@ -1064,6 +1240,7 @@ class Game(FlyClassRules):
         self.absorption_origins.clear()
         self.balls.clear()
         self._stop_mentor_attacks()
+        self._stop_krios_attacks()
         self.bruno_laser_firing = False
         self.bruno_laser_warning = 0.0
         self.bruno_laser_target = None
@@ -1098,6 +1275,7 @@ class Game(FlyClassRules):
         self.absorption_origins.clear()
         self.balls.clear()
         self._stop_mentor_attacks()
+        self._stop_krios_attacks()
         self._stop_zhukov_attacks()
         for p in self.players.values():
             p.dx = p.dy = 0
@@ -1121,6 +1299,7 @@ class Game(FlyClassRules):
         self.pickups.frozen.clear()
         self.pickups.arcs.clear()
         self._stop_mentor_attacks()
+        self._stop_krios_attacks()
         self.bruno_laser_firing = False
         self.bruno_laser_warning = 0.0
         self.bruno_laser_target = None
@@ -1134,9 +1313,11 @@ class Game(FlyClassRules):
             "turnstile_intro": (TURNSTILE_INTRO_SECONDS, TURNSTILE_INTRO_TEXT),
             "turnstile_absorb": (ABSORPTION_SECONDS, "ААААААА!!!"),
             "final_intro": (FINAL_INTRO_SECONDS, FINAL_INTRO_TEXT),
-            "zhukov_drink": (DRINK_SECONDS, "Прибухнуть перед собесом…"),
-            "zhukov_return": (RETURN_SECONDS, "Мы напишем вам позже"),
-            "zhukov_death": (DEATH_SECONDS, "I will be back"),
+            **ZHUKOV_SCENES,
+            "krios_georgia": (2.0, "Уволился и уехал в Тбилиси. Теперь я безработный. გამარჯობა!"),
+            "krios_go": (2.0, "Пересел на Go. Vim — это не редактор, это образ жизни."),
+            "krios_dubai": (2.5, "Делаю онлайн-магазин в Дубае. Шукран, хабиби!"),
+            "krios_chocolate": (2.5, "Мажет рот шоколадом. Достаёт меч. Z ЛИБЕРАЛОВ."),
         }[scene]
         self.arrows.clear()
         if scene != "turnstile_absorb":
@@ -1371,6 +1552,9 @@ class Game(FlyClassRules):
             stun_boundary = min((p.stunned_until - self.elapsed for p in self.alive()
                                  if p.stunned_until > self.elapsed + 1e-9), default=step)
             step = min(step, stun_boundary)
+            for boundary_at in [self.zhukov_boost_until, *(p.learning_until for p in self.alive())]:
+                if boundary_at > self.elapsed + 1e-9:
+                    step = min(step, boundary_at - self.elapsed)
             step = self.encounter.step_limit(self, step)
             if self.bruno_active:
                 step = self._bruno_step_limit(min(step, TICK))
@@ -1485,8 +1669,22 @@ class Game(FlyClassRules):
     def _stop_zhukov_attacks(self) -> None:
         self.questions.clear()
         self.flying_keyboards.clear()
+        self.coconuts.clear()
+        self.coconut_effects.clear()
         self.zhukov_book_target = None
         self.zhukov_book_timer = self.zhukov_book_flash = 0.0
+
+    @property
+    def _zhukov_vu_hp_limit(self) -> int:
+        return max(1, (self.boss_max_hp - 1) // 20)
+
+    def _begin_zhukov_vu(self) -> None:
+        # Keep the questions' paths, colors, and hit history through the pause.
+        for question in self.questions:
+            question.text = QUESTION_TRANSLATIONS.get(question.text, question.text)
+        self.zhukov_book_target = None
+        self.zhukov_book_timer = self.zhukov_book_flash = self.zhukov_blush = 0.0
+        self._begin_scene("zhukov_vu_intro")
 
     def _zhukov_target(self) -> Player | None:
         eligible = [p for p in self.alive() if p.connected and p.stunned_until <= self.elapsed + 1e-9]
@@ -1507,19 +1705,110 @@ class Game(FlyClassRules):
         if scene == "zhukov_death":
             self._finish_encounter()
             return
-        self.zhukov_state = "interview" if scene == "zhukov_drink" else "preparation"
+        self.zhukov_state = {"zhukov_drink": "interview", "zhukov_return": "preparation",
+                             "zhukov_vu_intro": "vu"}[scene]
         if self.zhukov_state == "interview":
+            cx, cy = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
+            for obstacle in self.zhukov_obstacles:
+                obstacle["orbit"] = math.atan2((obstacle["y"] + obstacle["h"] / 2 - cy) * 2,
+                                               obstacle["x"] + obstacle["w"] / 2 - cx)
             for player in self.alive():
                 self._separate_zhukov_fly(player)
+        self.zhukov_contacts.clear()
+        self.zhukov_boost_until = 0.0
+        self.zhukov_waypoint = None
         self.zhukov_book_cooldown = 0.0
-        if scene == "zhukov_return" and self.alive():
-            x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
-            target = max(self.alive(), key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2))
-            dx, dy = target.center[0] - x, target.center[1] - y
-            distance = math.hypot(dx, dy * 2) or 1.0
-            self.flying_keyboards.append(FlyingKeyboard(x, y, dx / distance * 60, dy / distance * 60))
-        self.zhukov_stage_timer = self.settings.zhukov_stage_duration
+        if scene == "zhukov_return":
+            self._throw_zhukov_keyboard()
+        self.zhukov_stage_timer = 0.0 if self.zhukov_state == "vu" else self.settings.zhukov_stage_duration
         self.phase, self.scene, self.message = PLAYING, "", ""
+
+    def _throw_zhukov_keyboard(self) -> None:
+        x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
+        target = max(self.alive(), key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2), default=None)
+        if target is None:
+            return
+        dx, dy = target.center[0] - x, target.center[1] - y
+        distance = math.hypot(dx, dy * 2) or 1.0
+        self.flying_keyboards.append(FlyingKeyboard(x, y, dx / distance * 60, dy / distance * 60))
+
+    def _zhukov_vu_step_limit(self, step: float) -> float:
+        step = min(step, self.zhukov_coconut_timer)
+        for coconut in self.coconuts:
+            remaining = ((coconut.landing_y - coconut.y) / COCONUT_FALL_SPEED if coconut.falling
+                         else coconut.crack_remaining)
+            if remaining > 1e-9:
+                step = min(step, remaining)
+        return max(1e-9, step)
+
+    def _move_zhukov_coconuts(self, dt: float, previous_boss, previous_flies):
+        # Expand the boss's portrait by the coconut's size for a relative sweep.
+        portrait = ((-2.5, -1.5), (ZHUKOV_W + 2.5, -1.5),
+                    (ZHUKOV_W + 2.5, ZHUKOV_H + 1.5), (-2.5, ZHUKOV_H + 1.5))
+        origins = {}
+        for coconut in self.coconuts[:]:
+            old_x, old_y = coconut.center
+            falling = coconut.falling
+            fall_time = (coconut.landing_y - coconut.y) / COCONUT_FALL_SPEED
+            coconut.y = min(coconut.landing_y, coconut.y + COCONUT_FALL_SPEED * dt)
+            coconut.crack_remaining = max(0.0, coconut.crack_remaining - max(0.0, dt - fall_time))
+            x, y = coconut.center
+            hit = segment_polygon_hit(old_x - previous_boss[0], old_y - previous_boss[1],
+                                      x - self.man_x, y - self.man_y, portrait) if falling else None
+            end = 1.0 if hit is None else hit
+            steps = max(1, math.ceil(math.hypot(x - old_x, (y - old_y) * 2) * 2 * end))
+            for i in range(steps + 1):
+                fraction = end * i / steps
+                position = old_x + (x - old_x) * fraction, old_y + (y - old_y) * fraction
+                if self._lightning_intercepts(((c, r) for c, r, _ in coconut.cells(position)),
+                                              fraction, previous_flies):
+                    self._resolve_zhukov_coconut(coconut, "lightning", position)
+                    break
+            else:
+                if hit is None:
+                    origins[coconut] = old_x, old_y
+                else:
+                    self._resolve_zhukov_coconut(coconut, "heal", position)
+        return origins
+
+    def _tick_zhukov_coconut_fuses(self, dt: float) -> None:
+        self.coconut_effects = [effect for effect in self.coconut_effects if effect["until"] > self.elapsed]
+        for coconut in self.coconuts[:]:
+            if coconut.crack_remaining <= 1e-9:
+                self._resolve_zhukov_coconut(coconut, coconut.outcome, (coconut.x, coconut.y))
+        self.zhukov_coconut_timer -= dt
+        if self.zhukov_coconut_timer <= 1e-9:
+            self.coconuts.append(Coconut(self.rng.uniform(4, W - 4), -2, self.rng.uniform(11, H - 4),
+                                         self.rng.randint(3, 5), self.rng.choice(("ban", "mock"))))
+            self.zhukov_coconut_timer += COCONUT_INTERVAL
+
+    def _resolve_zhukov_coconut(self, coconut: Coconut, outcome: str, position) -> None:
+        self.coconuts.remove(coconut)
+        x, y = position
+        radius = COCONUT_RADIUS if outcome in ("ban", "mock") else 0
+        self.coconut_effects.append({"x": x, "y": y, "kind": outcome, "radius": radius,
+                                    "until": self.elapsed + COCONUT_EFFECT_SECONDS})
+        if outcome == "heal":
+            heal = (self.boss_max_hp + 99) // 100
+            self.boss_hp = max(self.boss_hp, min(self._zhukov_vu_hp_limit, self.boss_hp + heal))
+        if not radius:
+            return
+        self._throw_zhukov_keyboard()
+        blockers = [(o["x"], o["y"], o["w"], o["h"], i) for i, o in enumerate(self.zhukov_obstacles)]
+        for player in self.alive():
+            px, py = player.center
+            if math.hypot(x - px, (y - py) * 2) > radius:
+                continue
+            if outcome == "ban":
+                self._damage(player, COCONUT_DAMAGE, f"бан LinkedIn: {player.name}")
+            else:
+                old_position = player.x, player.y
+                player.x, player.y, contacts = move_solid_rect(*old_position, FLY_W, FLY_H, x - px, y - py, blockers)
+                if (player.x, player.y) != old_position:
+                    player.learning_building = None
+                for index in contacts:
+                    if self.zhukov_obstacles[index]["style"]:
+                        self._teach_fly(player, index, self.elapsed)
 
     @staticmethod
     def _cells_hit_fly(cells, x: float, y: float) -> bool:
@@ -1559,6 +1848,9 @@ class Game(FlyClassRules):
                     for i in range(steps + 1):
                         t = i / steps
                         progress = first + (last - first) * t
+                        ended = self._dash_ended_at.get(player.id)
+                        if ended is not None and self.elapsed - dt + t * dt < ended - 1e-9:
+                            continue
                         cells = glyph_cells(BOOK_ART, hand[0] + (self.zhukov_book_spot[0] - hand[0]) * progress,
                                             hand[1] + (self.zhukov_book_spot[1] - hand[1]) * progress)
                         if self._class_intercepts(((c, r) for c, r, _ in cells), t, previous, projectile=False):
@@ -1577,7 +1869,8 @@ class Game(FlyClassRules):
             if self.zhukov_book_timer <= 1e-9:
                 self.zhukov_book_flash = .2
                 self.zhukov_book_target = None
-                self.zhukov_book_cooldown = self.settings.zhukov_book_cooldown
+                self.zhukov_book_cooldown = self.settings.zhukov_book_cooldown * (
+                    ZHUKOV_BOOST_COOLDOWN if self.zhukov_boost_until > self.elapsed else 1.0)
             return
         target = self._zhukov_target()
         if target is not None and self.zhukov_book_cooldown <= 1e-9:
@@ -1597,10 +1890,12 @@ class Game(FlyClassRules):
         edge = self.rng.randrange(4)
         x, y = ((0.0, self.rng.uniform(0, H)), (float(W - 1), self.rng.uniform(0, H)),
                 (self.rng.uniform(0, W), 0.0), (self.rng.uniform(0, W), float(H - 1)))[edge]
-        self.questions.append(TheoryQuestion(self.rng.choice(QUESTIONS), x, y, 0, 0,
+        catalog = ENGLISH_QUESTIONS if self.zhukov_state == "vu" else QUESTIONS
+        self.questions.append(TheoryQuestion(self.rng.choice(catalog), x, y, 0, 0,
                                              self.rng.randrange(360)))
 
     def _sweep_zhukov_projectile(self, projectile, dt: float, previous, previous_boss=None):
+        frame_dt = dt
         if not isinstance(projectile, FlyingKeyboard):
             dt *= self._world_slow()
         x, y, angle = projectile.x, projectile.y, projectile.angle
@@ -1624,6 +1919,9 @@ class Game(FlyClassRules):
                 return "consumed", t
             for player in self.alive():
                 if player.dash_remaining > 0 or (not keyboard and player.id in projectile.hit_players):
+                    continue
+                ended = self._dash_ended_at.get(player.id)
+                if ended is not None and self.elapsed - frame_dt + t * frame_dt < ended - 1e-9:
                     continue
                 px, py = previous.get(player.id, (player.x, player.y))
                 if self._cells_hit_fly(cells, px + (player.x - px) * t, py + (player.y - py) * t):
@@ -1673,24 +1971,188 @@ class Game(FlyClassRules):
                 kept.append(question)
         self.questions = kept
 
+    def _teach_fly(self, player: Player, index: int, at: float) -> None:
+        if index in player.learning_contacts or player.learning_until > at + 1e-9:
+            return
+        player.learning_contacts.add(index)
+        player.learning_building = index
+        player.learning_until = at + ZHUKOV_LEARNING_SECONDS
+        if player.dash_remaining > 0:
+            # Keep the earlier part of this frame invulnerable to swept hazards.
+            self._dash_ended_at[player.id] = at
+        player.dash_remaining = player.dash_vx = player.dash_vy = 0.0
+
+    def _zhukov_waypoint(self, goal):
+        """After contacting an obstacle, steer around a reachable corner."""
+        if self.zhukov_waypoint is not None:
+            x, y = self.zhukov_waypoint
+            if math.hypot(x - self.man_x, (y - self.man_y) * 2) > .25:
+                return self.zhukov_waypoint
+            self.zhukov_waypoint = None
+        if not self.zhukov_contacts:
+            return goal
+        start = (self.man_x, self.man_y)
+        expanded = [(o["x"] - ZHUKOV_W, o["y"] - ZHUKOV_H,
+                     o["x"] + o["w"], o["y"] + o["h"]) for o in self.zhukov_obstacles]
+
+        def crosses(a, b, rect):
+            left, top, right, bottom = rect
+            shape = ((left, top), (right, top), (right, bottom), (left, bottom))
+            hit = segment_polygon_hit(*a, *b, shape)
+            if hit is None:
+                return False
+            probe = min(1.0, hit + 1e-5)
+            x, y = a[0] + (b[0] - a[0]) * probe, a[1] + (b[1] - a[1]) * probe
+            return left + 1e-8 < x < right - 1e-8 and top + 1e-8 < y < bottom - 1e-8
+
+        obstructing = [rect for rect in expanded if crosses(start, goal, rect)]
+        if not obstructing:
+            return goal
+        candidates = []
+        for left, top, right, bottom in obstructing:
+            for x in (left - .2, right + .2):
+                for y in (top - .2, bottom + .2):
+                    if (0 <= x <= W - ZHUKOV_W and 0 <= y <= H - ZHUKOV_H and
+                            not any(crosses(start, (x, y), rect) for rect in expanded)):
+                        distance = (math.hypot(x - start[0], (y - start[1]) * 2) +
+                                    math.hypot(goal[0] - x, (goal[1] - y) * 2))
+                        candidates.append((distance, x, y))
+        if not candidates:
+            return goal
+        _, x, y = min(candidates)
+        self.zhukov_waypoint = (x, y)
+        return self.zhukov_waypoint
+
+    def _move_zhukov_obstacles(self, dt: float) -> None:
+        boss = (self.man_x, self.man_y, ZHUKOV_W, ZHUKOV_H)
+        for index, obstacle in enumerate(self.zhukov_obstacles):
+            x, y, width, height = (obstacle[k] for k in ("x", "y", "w", "h"))
+            speed = ZHUKOV_OBSTACLE_SPEED * self._world_slow()
+            if self.zhukov_state == "interview":
+                obstacle["orbit"] = obstacle.get("orbit", 0.0) + ZHUKOV_ORBIT_SPEED * dt * self._world_slow()
+                angle = obstacle["orbit"]
+                target = (self.man_x + ZHUKOV_W / 2 + math.cos(angle) * ZHUKOV_ORBIT_RADIUS - width / 2,
+                          self.man_y + ZHUKOV_H / 2 + math.sin(angle) * ZHUKOV_ORBIT_RADIUS / 2 - height / 2)
+                nx, ny = chase_point((x, y), target, speed, dt)
+            else:
+                angle = obstacle.get("angle", 0.0)
+                nx, ny = x + math.cos(angle) * speed * dt, y + math.sin(angle) * speed * dt / 2
+            attached = [p for p in self.alive() if p.learning_building == index and
+                        p.learning_until > self.elapsed - dt + 1e-9]
+            blockers = [(o["x"], o["y"], o["w"], o["h"], ("obstacle", j))
+                        for j, o in enumerate(self.zhukov_obstacles) if j != index]
+            blockers.append((*boss, ("boss", 0)))
+            blockers.extend((p.x, p.y, FLY_W, FLY_H, ("player", p.id))
+                            for p in self.alive() if p not in attached)
+            new_x, new_y, contacts = move_solid_rect(x, y, width, height, nx - x, ny - y, blockers)
+            new_y = max(ZHUKOV_BUILDING_MIN_Y if obstacle["style"] else ZHUKOV_CRATE_MIN_Y, new_y)
+            # A carried fly cannot be pushed through a wall, another obstacle,
+            # or the solid interview portrait.
+            for player in attached:
+                fly_blockers = [(o["x"], o["y"], o["w"], o["h"], j)
+                                for j, o in enumerate(self.zhukov_obstacles) if j != index]
+                if self.zhukov_state == "interview":
+                    fly_blockers.append((*boss, -1))
+                px, py, _ = move_solid_rect(player.x, player.y, FLY_W, FLY_H,
+                                             new_x - x, new_y - y, fly_blockers)
+                new_x, new_y = x + px - player.x, y + py - player.y
+            caught = []
+            for kind, ident in contacts:
+                if kind != "player" or not obstacle["style"]:
+                    continue
+                player = self.players[ident]
+                fly_rect = (player.x, player.y, FLY_W, FLY_H)
+                horizontal_contact = solid_rects_touch((new_x, y, width, height), fly_rect)
+                final_contact = solid_rects_touch((new_x, new_y, width, height), fly_rect)
+                if not (horizontal_contact or final_contact):
+                    continue
+                # The x sweep can touch a fly before the y sweep slides away.
+                # Carry it for the rest of that step, without pushing it into a wall.
+                will_learn = index not in player.learning_contacts and player.learning_until <= self.elapsed + 1e-9
+                if horizontal_contact and will_learn:
+                    fly_blockers = [(o["x"], o["y"], o["w"], o["h"], j)
+                                    for j, o in enumerate(self.zhukov_obstacles) if j != index]
+                    if self.zhukov_state == "interview":
+                        fly_blockers.append((*boss, -1))
+                    _, py, _ = move_solid_rect(player.x, player.y, FLY_W, FLY_H, 0, new_y - y, fly_blockers)
+                    new_y = y + py - player.y
+                caught.append((player, horizontal_contact and will_learn))
+            obstacle["x"], obstacle["y"] = new_x, new_y
+            for player in attached:
+                player.x += new_x - x
+                player.y += new_y - y
+            for player, carry_y in caught:
+                if carry_y:
+                    player.y += new_y - y
+                self._teach_fly(player, index, self.elapsed)
+            for kind, ident in contacts:
+                if kind == "boss" and (solid_rects_touch((new_x, new_y, width, height), boss) or
+                                        solid_rects_touch((new_x, y, width, height), boss)):
+                    self._zhukov_step_contacts.add(index)
+            if self.zhukov_state != "interview":
+                # Pick a fresh random direction on contact; arena edges reflect.
+                if contacts:
+                    obstacle["angle"] = self.rng.uniform(0, math.tau)
+                elif abs(new_x - nx) > 1e-8 or abs(new_y - ny) > 1e-8:
+                    vx, vy = math.cos(angle), math.sin(angle)
+                    if abs(new_x - nx) > 1e-8: vx = -vx
+                    if abs(new_y - ny) > 1e-8: vy = -vy
+                    obstacle["angle"] = math.atan2(vy, vx)
+
     def _tick_zhukov(self, dt: float) -> None:
         if not self.alive() or self.boss_hp <= 0:
             self._resolve_round()
             return
         previous = {p.id: (p.x, p.y) for p in self.alive()}
         previous_boss = self.man_x, self.man_y
+        self._previous_obstacles = [(o["x"], o["y"]) for o in self.zhukov_obstacles]
+        self._dash_ended_at = {}
+        self._zhukov_step_contacts = set()
         self.man_moving = False
         self.zhukov_blush = max(0.0, self.zhukov_blush - dt)
-        target = self._zhukov_target()
-        if self.zhukov_state == "preparation" and target and self.zhukov_book_timer <= 0:
-            x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
-            nx, ny = chase_point((x, y), target.center, self.settings.zhukov_speed * self._boss_slow(), dt)
-            self.man_x, self.man_y = max(0.0, min(W - ZHUKOV_W, nx - ZHUKOV_W / 2)), max(0.0, min(H - ZHUKOV_H, ny - ZHUKOV_H / 2))
+        vu = self.zhukov_state == "vu"
+        goal = None
+        target = self._zhukov_target() if self.zhukov_state == "preparation" else None
+        if target and self.zhukov_book_timer <= 0:
+            goal = (target.center[0] - ZHUKOV_W / 2, target.center[1] - ZHUKOV_H / 2)
+        elif vu:
+            if self.zhukov_vu_goal is None:
+                self.zhukov_vu_goal = (self.rng.uniform(0, W - ZHUKOV_W), self.rng.uniform(0, H - ZHUKOV_H))
+            goal = self.zhukov_vu_goal
+        if goal is not None:
+            goal = self._zhukov_waypoint(goal)
+            boost = ZHUKOV_BOOST_SPEED if self.zhukov_boost_until > self.elapsed - dt + 1e-9 else 1.0
+            nx, ny = chase_point(previous_boss, goal, self.settings.zhukov_speed * boost * self._boss_slow(), dt)
+            blockers = [(o["x"], o["y"], o["w"], o["h"], i) for i, o in enumerate(self.zhukov_obstacles)]
+            self.man_x, self.man_y, boss_contacts = move_solid_rect(*previous_boss, ZHUKOV_W, ZHUKOV_H,
+                                                                    nx - previous_boss[0], ny - previous_boss[1], blockers)
+            self._zhukov_step_contacts.update(boss_contacts)
             travel = math.hypot(self.man_x - previous_boss[0], (self.man_y - previous_boss[1]) * 2)
+            if self.zhukov_waypoint is not None and travel <= 1e-9 and boost * self.settings.zhukov_speed > 0:
+                self.zhukov_waypoint = None
+            if vu and dt > 0 and (travel <= 1e-9 or (self.man_x, self.man_y) == self.zhukov_vu_goal):
+                self.zhukov_vu_goal = None
             self.man_moving = travel > 1e-9
             self.walk_distance += travel
+        self._move_zhukov_obstacles(dt)
+        contacts = {i for i, o in enumerate(self.zhukov_obstacles)
+                    if solid_rects_touch((self.man_x, self.man_y, ZHUKOV_W, ZHUKOV_H),
+                                         (o["x"], o["y"], o["w"], o["h"]))}
+        if self.zhukov_state == "preparation" and (contacts | self._zhukov_step_contacts) - self.zhukov_contacts:
+            self.zhukov_boost_until = self.elapsed + ZHUKOV_BOOST_SECONDS
+            self.zhukov_book_cooldown = min(self.zhukov_book_cooldown,
+                                            self.settings.zhukov_book_cooldown * ZHUKOV_BOOST_COOLDOWN)
+        # A moving object can leave the contact point before the end of a tick.
+        # Retain the swept contact for one step so Zhukov can steer around it
+        # and does not refresh the boost on every frame of the same encounter.
+        self.zhukov_contacts = contacts | self._zhukov_step_contacts
         self._move_flies(dt)
-        self._move_balls(dt, (previous_boss, (self.bruno_x, self.bruno_y)))
+        for player in self.alive():
+            player.learning_contacts.intersection_update(
+                i for i, o in enumerate(self.zhukov_obstacles) if o["style"] and
+                solid_rects_touch((player.x, player.y, FLY_W, FLY_H), (o["x"], o["y"], o["w"], o["h"])))
+        coconut_origins = self._move_zhukov_coconuts(dt, previous_boss, previous) if vu else None
+        self._move_balls(dt, (previous_boss, (self.bruno_x, self.bruno_y)), self._previous_obstacles, coconut_origins)
         if self.phase != PLAYING:
             return
         if self.zhukov_state == "preparation":
@@ -1702,6 +2164,8 @@ class Game(FlyClassRules):
             if result != "consumed" and any(0 <= c < W and 0 <= r < H for c, r, _ in keyboard.cells()):
                 kept.append(keyboard)
         self.flying_keyboards = kept
+        if vu:
+            self._tick_zhukov_coconut_fuses(dt)
         self._resolve_round()
         if self.phase != PLAYING:
             return
@@ -1709,6 +2173,8 @@ class Game(FlyClassRules):
         if self.zhukov_question_timer <= 1e-9:
             self._spawn_question()
             self.zhukov_question_timer = self.settings.zhukov_question_interval
+        if vu:
+            return
         self.zhukov_stage_timer = max(0.0, self.zhukov_stage_timer - dt)
         if self.zhukov_stage_timer <= 1e-9:
             self.zhukov_book_target = None
@@ -1947,14 +2413,694 @@ class Game(FlyClassRules):
                 kept.append(torpedo)
         self.torpedoes = kept
 
+    # ---- @krios2146 ---------------------------------------------------
+
+    def _stop_krios_attacks(self) -> None:
+        self.krios_texts.clear()
+        self.krios_drones.clear()
+        self.krios_guitars.clear()
+        self.krios_brunos.clear()
+        self.krios_ult_state = "idle"
+        self.krios_ult_timer = 0.0
+        self.krios_ult_kind = self._krios_config()["ult"]
+        self.krios_hair_state = "idle"
+        self.krios_hair_timer = 0.0
+        self.krios_hair_angle = 0.0
+        self.krios_hair_next_hit.clear()
+        self.krios_text_timer = 0.0
+        self.krios_sword_state = "idle"
+        self.krios_sword_timer = 0.0
+        self.krios_sword_cooldown = 0.0
+        self.krios_sword_angle = 0.0
+        self.krios_sword_start_angle = 0.0
+        self.krios_sword_mode = "slash"
+        self.krios_sword_spin_direction = 1
+        self.krios_sword_target = None
+        self.krios_sword_hit_players.clear()
+        self.krios_jump_timer = 0.0
+        self.krios_jump_remaining = 0.0
+        self.krios_jump_from = (self.man_x, self.man_y)
+        self.krios_jump_to = (self.man_x, self.man_y)
+        self.krios_bruno_timer = 0.0
+        self.krios_bruno_fired = False
+        if self.bruno_flyby:
+            self.bruno_active = False
+            self.bruno_flyby = False
+
+    def _krios_config(self) -> dict:
+        return KRIOS_PHASES[self.krios_phase]
+
+    def _krios_frenzy(self) -> float:
+        return self.settings.krios_frenzy_multiplier if self._krios_config().get("frenzy") else 1.0
+
+    def _krios_ult_interval(self) -> float:
+        if self._krios_config()["ult"] == "drones":
+            return self.settings.krios_drone_interval
+        return self.settings.krios_ult_interval
+
+    def _advance_krios_phase(self) -> None:
+        if self.boss_hp <= 0:
+            return
+        target = phase_for_health(self.boss_hp, self.boss_max_hp)
+        if target <= self.krios_phase:
+            return
+        self.krios_phase = target
+        self.krios_chocolate = target == 5
+        self._stop_krios_attacks()
+        scene = self._krios_config().get("scene")
+        if scene:
+            self._begin_scene(scene)
+
+    def _tick_krios_scene(self, dt: float) -> bool:
+        if not self.scene.startswith("krios_"):
+            return False
+        if not self.alive():
+            self._resolve_round()
+            return True
+        self.timer = max(0.0, self.timer - dt)
+        if self.timer > 1e-9:
+            return True
+        self.phase = PLAYING
+        self.scene = self.message = ""
+        self._stop_krios_attacks()
+        self.krios_text_timer = .6
+        self.krios_ult_timer = max(.1, self._krios_ult_interval() / self._krios_frenzy())
+        self.krios_bruno_timer = max(.1, self.settings.krios_bruno_interval / self._krios_frenzy())
+        self.krios_jump_timer = JUMP_INTERVAL
+        self.krios_hair_timer = max(.1, self.settings.krios_hair_interval / self._krios_frenzy())
+        return True
+
+    def _krios_step_limit(self, step: float) -> float:
+        self._prepare_krios_attacks()
+        config = self._krios_config()
+        step = min(step, 1 / 30)
+        timers = [self.krios_text_timer]
+        if config["ult"] in ("guitars", "linkedin", "drones"):
+            timers.append(self.krios_ult_timer)
+        elif config["ult"] == "hair":
+            timers.append(self.krios_hair_timer)
+        if config["sword"]:
+            timers.append(self.krios_sword_timer if self.krios_sword_state != "idle"
+                          else self.krios_sword_cooldown)
+        timers.append(self.krios_jump_remaining if self.krios_jump_remaining > 0
+                      else self.krios_jump_timer)
+        for timer in timers:
+            if timer > 1e-9:
+                step = min(step, timer)
+        return max(1e-9, step)
+
+    def _prepare_krios_attacks(self) -> None:
+        if self.phase != PLAYING or not self.alive() or self.boss_hp <= 0:
+            return
+        config = self._krios_config()
+        frenzy = self._krios_frenzy()
+        self.krios_ult_kind = config["ult"]
+        interval = max(.05, self.settings.krios_text_interval * config["text_interval"] / frenzy)
+        if config.get("texts", True):
+            while self.krios_text_timer <= 1e-9:
+                self._spawn_krios_text()
+                self.krios_text_timer += interval
+        else:
+            self.krios_text_timer = max(.1, interval)
+        if config["ult"] in ("guitars", "linkedin", "drones"):
+            ult_interval = max(.1, self._krios_ult_interval() / frenzy)
+            while self.krios_ult_timer <= 1e-9:
+                if self.krios_ult_state == "idle":
+                    self.krios_ult_state = "warning"
+                    self.krios_ult_timer = ULT_WARNING
+                else:
+                    self._spawn_krios_ult()
+                    self.krios_ult_state = "idle"
+                    self.krios_ult_timer = ult_interval
+        elif config["ult"] == "hair":
+            while self.krios_hair_timer <= 1e-9:
+                if self.krios_hair_state == "idle":
+                    self.krios_hair_state = "warning"
+                    self.krios_hair_timer = self.settings.krios_hair_warning
+                    self.krios_hair_angle = 0.0
+                    self.krios_hair_next_hit.clear()
+                elif self.krios_hair_state == "warning":
+                    self.krios_hair_state = "active"
+                    self.krios_hair_timer = self.settings.krios_hair_duration
+                    self.krios_hair_next_hit.clear()
+                else:
+                    self.krios_hair_state = "idle"
+                    self.krios_hair_timer = max(.1, self.settings.krios_hair_interval / frenzy)
+        if config["sword"]:
+            self._prepare_krios_sword()
+
+    def _spawn_krios_ult(self) -> None:
+        kind = self._krios_config()["ult"]
+        if kind == "drones":
+            self._spawn_krios_drones()
+        elif kind == "guitars":
+            self._spawn_krios_guitars()
+        elif kind == "linkedin":
+            for _ in range(self.settings.krios_ult_count):
+                self._spawn_krios_text("linkedin")
+
+    def _spawn_krios_text(self, kind: str | None = None) -> None:
+        catalogs = self._krios_config()["catalogs"]
+        if kind is None:
+            kinds = [entry[0] for entry in catalogs]
+            weights = [entry[2] for entry in catalogs]
+            kind = self.rng.choices(kinds, weights=weights)[0]
+            lines = next(entry[1] for entry in catalogs if entry[0] == kind)
+        else:
+            lines = LINKEDIN_SUBSCRIPTIONS if kind == "linkedin" else JAVA_ADVICE
+        text = self.rng.choice(lines)
+        edge = self.rng.randrange(4)
+        half = len(text) / 2
+        if edge == 0:
+            x, y = -half, self.rng.uniform(3, H - 3)
+            tx, ty = W + half, self.rng.uniform(3, H - 3)
+        elif edge == 1:
+            x, y = W + half, self.rng.uniform(3, H - 3)
+            tx, ty = -half, self.rng.uniform(3, H - 3)
+        elif edge == 2:
+            x, y = self.rng.uniform(4, W - 4), -1.0
+            tx, ty = self.rng.uniform(4, W - 4), H + 1.0
+        else:
+            x, y = self.rng.uniform(4, W - 4), H + 1.0
+            tx, ty = self.rng.uniform(4, W - 4), -1.0
+        dx, dy = tx - x, ty - y
+        distance = math.hypot(dx, dy * 2) or 1.0
+        speed = (self.settings.krios_text_speed * self._krios_config()["text_speed"]
+                 * self._krios_frenzy())
+        self.krios_texts.append(KriosText(text, float(x), float(y),
+                                          dx / distance * speed, dy / distance * speed, kind))
+
+    def _spawn_krios_drones(self) -> None:
+        x, y = self.man_x + KRIOS_W / 2, self.man_y + 10
+        targets = [p for p in self.alive() if p.connected]
+        if not targets:
+            return
+        for i in range(self.settings.krios_ult_count):
+            player = targets[i % len(targets)]
+            tx, ty = player.center
+            angle = math.atan2((ty - y) * 2, tx - x) + self.rng.uniform(-.12, .12)
+            self.krios_drones.append(KriosDrone(x, y, angle, player.id, self.elapsed, "geran"))
+        for i in range(max(2, self.settings.krios_ult_count * 2)):
+            direction = self.rng.choice((-1, 1))
+            sx = 0.0 if direction > 0 else W - 1
+            sy = self.rng.uniform(4, H - 4)
+            self.krios_drones.append(KriosDrone(
+                sx, sy, 0.0 if direction > 0 else math.pi, None, self.elapsed, "shahed"))
+
+    def _spawn_krios_guitars(self) -> None:
+        x, y = self.man_x + KRIOS_W / 2, self.man_y + 10
+        speed = (self.settings.krios_text_speed * self._krios_config()["text_speed"]
+                 * self._krios_frenzy())
+        for _ in range(self.settings.krios_ult_count):
+            angle = self.rng.uniform(0, math.tau)
+            self.krios_guitars.append(KriosGuitar(
+                x, y, angle, math.cos(angle) * speed, math.sin(angle) * speed / 2,
+                self.elapsed))
+
+    def _krios_hair_cells(self, angle: float | None = None, radius: float | None = None):
+        if self.krios_hair_state == "idle" and radius is None:
+            return []
+        angle = self.krios_hair_angle if angle is None else angle
+        if radius is None:
+            radius = self.settings.krios_hair_radius
+            if self.krios_hair_state == "warning":
+                radius *= .4
+        cx, cy = self.man_x + KRIOS_W / 2, self.man_y + HAIR_HEAD_ROW
+        cells = {}
+        steps = max(2, math.ceil(radius))
+        for strand in range(HAIR_STRANDS):
+            heading = angle + strand * math.tau / HAIR_STRANDS
+            glyph = ("-", "\\", "|", "/")[round(heading / (math.pi / 4)) % 4]
+            for i in range(steps + 1):
+                distance = 3 + (radius - 3) * i / steps
+                col = math.floor(cx + math.cos(heading) * distance + .5)
+                row = math.floor(cy + math.sin(heading) * distance / 2 + .5)
+                if 0 <= col < W and 0 <= row < H:
+                    cells[col, row] = glyph
+        return [(col, row, glyph) for (col, row), glyph in cells.items()]
+
+    def _update_krios_hair(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
+        if self.krios_hair_state == "idle":
+            self.krios_hair_timer = max(0.0, self.krios_hair_timer - dt)
+            return
+        if self.krios_hair_state == "warning":
+            self.krios_hair_timer = max(0.0, self.krios_hair_timer - dt)
+            return
+        frenzy = self._krios_frenzy()
+        old_angle = self.krios_hair_angle
+        travel = self.settings.krios_hair_speed * frenzy * dt
+        self.krios_hair_angle = (old_angle + travel) % math.tau
+        self.krios_hair_timer = max(0.0, self.krios_hair_timer - dt)
+        player_travel = max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
+                                        (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2)
+                             for p in self.alive()), default=0.0)
+        steps = max(1, math.ceil((abs(travel) * self.settings.krios_hair_radius + player_travel) * 2))
+        for i in range(steps + 1):
+            t = i / steps
+            angle = old_angle + travel * t
+            cells = self._krios_hair_cells(angle, self.settings.krios_hair_radius)
+            for player in self.alive():
+                if (player.dash_remaining > 0 or
+                        self.krios_hair_next_hit.get(player.id, 0.0) > self.elapsed + 1e-9):
+                    continue
+                px, py = previous.get(player.id, (player.x, player.y))
+                px += (player.x - px) * t
+                py += (player.y - py) * t
+                if self._cells_hit_fly(cells, px, py):
+                    if self._damage(player, self.settings.krios_hair_damage,
+                                    f"Волосы {KRIOS_NAME}: {player.name}"):
+                        self.krios_hair_next_hit[player.id] = self.elapsed + HAIR_HIT_INTERVAL
+                    if self.phase != PLAYING:
+                        return
+
+    def _move_krios_texts(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
+        dt *= self._world_slow()
+        kept = []
+        for text in self.krios_texts:
+            text.age += dt
+            old_x, old_y = text.x, text.y
+            new_x, new_y = old_x + text.vx * dt, old_y + text.vy * dt
+            player_travel = max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
+                                            (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2)
+                                 for p in self.alive()), default=0.0)
+            steps = max(1, math.ceil((abs(text.vx * dt) + abs(text.vy * dt) * 2 + player_travel) * 2))
+            consumed = False
+            for i in range(steps + 1):
+                t = i / steps
+                x = old_x + (new_x - old_x) * t
+                y = old_y + (new_y - old_y) * t
+                cells = text.cells(x, y)
+                pairs = [(col, row) for col, row, _ in cells]
+                if (self._shield_blocks(pairs, t, previous) or
+                        self._lightning_intercepts(pairs, t, previous)):
+                    consumed = True
+                    break
+                for player in self.alive():
+                    if player.id in text.hit_players or player.dash_remaining > 0:
+                        continue
+                    px, py = previous.get(player.id, (player.x, player.y))
+                    if self._cells_hit_fly(cells, px + (player.x - px) * t, py + (player.y - py) * t):
+                        if self._damage(player, self.settings.krios_text_damage,
+                                        f"{text.text}: {player.name}"):
+                            text.hit_players.add(player.id)
+                        if self.phase != PLAYING:
+                            return
+            if consumed:
+                continue
+            text.x, text.y = new_x, new_y
+            if text.on_screen():
+                text.seen = True
+            if text.seen and not text.on_screen():
+                continue
+            if text.age < 20:
+                kept.append(text)
+        self.krios_texts = kept
+
+    def _move_krios_guitars(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
+        dt *= self._world_slow()
+        kept = []
+        for guitar in self.krios_guitars:
+            if self.elapsed - guitar.born_at > 20:
+                continue
+            old_x, old_y, old_angle = guitar.x, guitar.y, guitar.angle
+            guitar.angle = (guitar.angle + 6.0 * dt) % math.tau
+            new_x, new_y = old_x + guitar.vx * dt, old_y + guitar.vy * dt
+            player_travel = max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
+                                            (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2)
+                                 for p in self.alive()), default=0.0)
+            travel = math.hypot(guitar.vx * dt, guitar.vy * dt * 2) + player_travel
+            steps = max(1, math.ceil(travel * 2))
+            consumed = False
+            for i in range(steps + 1):
+                t = i / steps
+                x = old_x + (new_x - old_x) * t
+                y = old_y + (new_y - old_y) * t
+                cells = guitar.cells(x, y, old_angle + (guitar.angle - old_angle) * t)
+                pairs = [(col, row) for col, row, _ in cells]
+                if (self._shield_blocks(pairs, t, previous) or
+                        self._lightning_intercepts(pairs, t, previous)):
+                    consumed = True
+                    break
+                for player in self.alive():
+                    if player.dash_remaining > 0:
+                        continue
+                    px, py = previous.get(player.id, (player.x, player.y))
+                    if self._cells_hit_fly(cells, px + (player.x - px) * t, py + (player.y - py) * t):
+                        self._damage(player, self.settings.krios_text_damage,
+                                     f"Гитара {KRIOS_NAME}: {player.name}")
+                        consumed = True
+                        break
+                if consumed or self.phase != PLAYING:
+                    break
+            if self.phase != PLAYING:
+                return
+            if consumed:
+                continue
+            guitar.x, guitar.y = new_x, new_y
+            if any(0 <= col < W and 0 <= row < H for col, row, _ in guitar.cells()):
+                kept.append(guitar)
+        self.krios_guitars = kept
+
+    def _move_krios_drones(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
+        dt *= self._world_slow()
+        frenzy = self._krios_frenzy()
+        kept = []
+        for drone in self.krios_drones:
+            if self.elapsed - drone.born_at > DRONE_LIFETIME:
+                continue
+            shahed = drone.kind == "shahed"
+            target = self.players.get(drone.target_id)
+            if not shahed and (target is None or not target.alive or not target.connected):
+                target = self._closest_fly((drone.x, drone.y))
+                drone.target_id = target.id if target else None
+            if not shahed and target is not None:
+                tx, ty = target.center
+                desired = math.atan2((ty - drone.y) * 2, tx - drone.x)
+                turn = (desired - drone.angle + math.pi) % math.tau - math.pi
+                limit = DRONE_TURN_RATE * frenzy * dt
+                drone.angle += max(-limit, min(limit, turn))
+            old_x, old_y = drone.x, drone.y
+            speed = self.settings.krios_drone_speed * frenzy * (1.6 if shahed else 1.0)
+            vx, vy = math.cos(drone.angle) * speed, math.sin(drone.angle) * speed / 2
+            new_x, new_y = old_x + vx * dt, old_y + vy * dt
+            player_travel = max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
+                                            (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2)
+                                 for p in self.alive()), default=0.0)
+            steps = max(1, math.ceil((speed * dt + player_travel) * 2))
+            consumed = False
+            for i in range(steps + 1):
+                t = i / steps
+                x = old_x + (new_x - old_x) * t
+                y = old_y + (new_y - old_y) * t
+                cells = drone.cells(x, y)
+                if self._lightning_intercepts([(col, row) for col, row, _ in cells], t, previous):
+                    consumed = True
+                    break
+                for player in self.alive():
+                    if player.dash_remaining > 0:
+                        continue
+                    px, py = previous.get(player.id, (player.x, player.y))
+                    if self._cells_hit_fly(cells, px + (player.x - px) * t, py + (player.y - py) * t):
+                        self._damage(player, self.settings.krios_drone_damage,
+                                     f"Иранский дрон {KRIOS_NAME}: {player.name}")
+                        consumed = True
+                        break
+                if consumed:
+                    break
+            if consumed or self.elapsed - drone.born_at > DRONE_LIFETIME:
+                continue
+            drone.x, drone.y = new_x, new_y
+            if any(0 <= col < W and 0 <= row < H for col, row, _ in drone.cells()):
+                kept.append(drone)
+        self.krios_drones = kept
+
+    def _krios_sword_cells(self, angle: float | None = None, thick: bool = False):
+        angle = self.krios_sword_angle if angle is None else angle
+        hand_x, hand_y = self.man_x + KRIOS_W - 4, self.man_y + 10
+        length = self.settings.krios_sword_range
+        steps = max(2, math.ceil(length * 2))
+        glyph = ("-", "\\", "|", "/")[round(angle / (math.pi / 4)) % 4]
+        cells = {}
+        for i in range(steps + 1):
+            distance = length * i / steps
+            col = math.floor(hand_x + math.cos(angle) * distance + .5)
+            row = math.floor(hand_y + math.sin(angle) * distance / 2 + .5)
+            if 0 <= col < W and 0 <= row < H:
+                cells[col, row] = glyph
+                if thick and 0 <= col + 1 < W:
+                    cells[col + 1, row] = glyph
+        # A short cross-guard makes the blade readable next to the hair.
+        if 0 <= math.floor(hand_y) < H:
+            guard_col = math.floor(hand_x + math.cos(angle) * length * .12 + .5)
+            for offset in (-1, 1):
+                if 0 <= guard_col + offset < W:
+                    cells[guard_col + offset, math.floor(hand_y)] = "|"
+        return [(col, row, glyph) for (col, row), glyph in cells.items()]
+
+    def _prepare_krios_sword(self) -> None:
+        if self.krios_sword_state != "idle" or self.krios_sword_cooldown > 1e-9:
+            return
+        prey = self._closest_fly((self.man_x + KRIOS_W / 2, self.man_y + 10))
+        if prey is None:
+            return
+        distance = math.hypot(prey.center[0] - (self.man_x + KRIOS_W / 2),
+                              (prey.center[1] - (self.man_y + 10)) * 2)
+        if distance > self.settings.krios_sword_range + FLY_W + 4:
+            return
+        self.krios_sword_target = prey.id
+        self.krios_sword_angle = math.atan2(
+            (prey.center[1] - (self.man_y + 10)) * 2,
+            prey.center[0] - (self.man_x + KRIOS_W - 4))
+        self.krios_sword_start_angle = self.krios_sword_angle
+        self.krios_sword_mode = self.rng.choice(SWORD_MODES)
+        self.krios_sword_spin_direction = self.rng.choice((-1, 1))
+        self.krios_sword_state = "warning"
+        self.krios_sword_timer = self.settings.krios_sword_warning
+        self.krios_sword_hit_players.clear()
+
+    def _update_krios_sword(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
+        if self.krios_sword_state == "idle":
+            self.krios_sword_cooldown = max(0.0, self.krios_sword_cooldown - dt)
+            return
+        if self.krios_sword_state == "warning":
+            self.krios_sword_timer = max(0.0, self.krios_sword_timer - dt)
+            prey = self.players.get(self.krios_sword_target)
+            if prey is not None and prey.alive and prey.connected and self.krios_sword_timer > 0:
+                self.krios_sword_angle = math.atan2(
+                    (prey.center[1] - (self.man_y + 10)) * 2,
+                    prey.center[0] - (self.man_x + KRIOS_W - 4))
+            if self.krios_sword_timer <= 1e-9:
+                self.krios_sword_state = "active"
+                self.krios_sword_start_angle = self.krios_sword_angle
+                duration = max(.1, (SWORD_SPIN if self.krios_sword_mode == "spin" else
+                                    SWORD_SWEEP if self.krios_sword_mode == "sweep" else
+                                    SWORD_ACTIVE) / self.settings.krios_sword_speed)
+                self.krios_sword_timer = duration
+                self.krios_sword_hit_players.clear()
+            return
+        duration = max(.1, (SWORD_SPIN if self.krios_sword_mode == "spin" else
+                            SWORD_SWEEP if self.krios_sword_mode == "sweep" else
+                            SWORD_ACTIVE) / self.settings.krios_sword_speed)
+        old_angle = self.krios_sword_angle
+        self.krios_sword_timer = max(0.0, self.krios_sword_timer - dt)
+        progress = 1.0 - self.krios_sword_timer / duration
+        if self.krios_sword_mode == "spin":
+            self.krios_sword_angle = (self.krios_sword_start_angle
+                                      + self.krios_sword_spin_direction * progress * math.tau) % math.tau
+        elif self.krios_sword_mode == "sweep":
+            self.krios_sword_angle = (self.krios_sword_start_angle
+                                      + self.krios_sword_spin_direction * progress * math.tau / 3) % math.tau
+        else:
+            self.krios_sword_angle = self.krios_sword_start_angle
+        angle_travel = abs((self.krios_sword_angle - old_angle + math.pi) % math.tau - math.pi)
+        delta_angle = (self.krios_sword_angle - old_angle + math.pi) % math.tau - math.pi
+        player_travel = max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
+                                        (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2)
+                             for p in self.alive()), default=0.0)
+        steps = max(1, math.ceil((angle_travel * self.settings.krios_sword_range + player_travel) * 2))
+        for i in range(steps + 1):
+            t = i / steps
+            angle = old_angle + delta_angle * t
+            cells = self._krios_sword_cells(angle, thick=self.krios_sword_mode == "thrust")
+            for player in self.alive():
+                if player.dash_remaining > 0 or player.id in self.krios_sword_hit_players:
+                    continue
+                px, py = previous.get(player.id, (player.x, player.y))
+                if self._cells_hit_fly(cells, px + (player.x - px) * t,
+                                       py + (player.y - py) * t):
+                    if self._damage(player, self.settings.krios_sword_damage,
+                                    f"Меч {KRIOS_NAME}: {player.name}"):
+                        self.krios_sword_hit_players.add(player.id)
+                    if self.phase != PLAYING:
+                        return
+        if self.krios_sword_timer <= 1e-9:
+            self.krios_sword_state = "idle"
+            self.krios_sword_cooldown = max(.1, self.settings.krios_sword_cooldown / self._krios_frenzy())
+
+    def _spawn_krios_brunos(self) -> None:
+        speed = BRUNO_SPEED * self._krios_frenzy()
+        center_x = (W - BRUNO_W) / 2
+        center_y = (H - BRUNO_H) / 2
+        spawns = (
+            ("left", -BRUNO_W, center_y, speed, 0.0),
+            ("right", W, center_y, -speed, 0.0),
+            ("top", center_x, -BRUNO_H, 0.0, speed / 2),
+            ("bottom", center_x, H, 0.0, -speed / 2),
+        )
+        for side, x, y, vx, vy in spawns:
+            self.krios_brunos.append(KriosBruno(
+                float(x), float(y), side, vx, vy, self.elapsed))
+        self.krios_bruno_timer = 0.0
+
+    def _damage_krios_bruno_laser(self, bruno: KriosBruno,
+                                  start: tuple[float, float], end: tuple[float, float],
+                                  previous: dict[int, tuple[float, float]]) -> None:
+        eyes = [(bruno.x + dx, bruno.y + dy) for dx, dy in BRUNO_EYES]
+        for player in self.alive():
+            umbrella = player.effects.get("umbrella")
+            if (player.id in bruno.hit_players or player.dash_remaining > 0 or
+                    (umbrella is not None and umbrella.expires_at >= self.elapsed - 1e-9)):
+                continue
+            old_x, old_y = previous.get(player.id, (player.x, player.y))
+            travel = (math.hypot(player.x - old_x, (player.y - old_y) * 2) +
+                      math.hypot(end[0] - start[0], (end[1] - start[1]) * 2) * 2)
+            steps = max(1, math.ceil(travel * 2))
+            hit = False
+            for i in range(steps + 1):
+                t = i / steps
+                px = old_x + (player.x - old_x) * t
+                py = old_y + (player.y - old_y) * t
+                aim = (start[0] + (end[0] - start[0]) * t,
+                       start[1] + (end[1] - start[1]) * t)
+                if any(self._laser_hits_fly(px, py, eye, aim) for eye in eyes):
+                    hit = True
+                    break
+            if hit and self._damage(player, self.settings.laser_damage,
+                                    f"Bruno ({bruno.side}): {player.name}"):
+                bruno.hit_players.add(player.id)
+                if self.phase != PLAYING:
+                    return
+
+    def _update_krios_brunos(self, dt: float,
+                             previous: dict[int, tuple[float, float]]) -> None:
+        if self._krios_config()["ult"] != "sword":
+            return
+        frenzy = self._krios_frenzy()
+        if not self.krios_brunos:
+            self.krios_bruno_timer = max(0.0, self.krios_bruno_timer - dt)
+            if self.krios_bruno_timer <= 1e-9:
+                self._spawn_krios_brunos()
+            return
+        kept = []
+        for bruno in self.krios_brunos:
+            if bruno.laser_state == "idle":
+                if bruno.side in ("left", "right"):
+                    bruno.x += bruno.vx * dt
+                    at_center = abs(bruno.x + BRUNO_W / 2 - W / 2) <= 14
+                else:
+                    bruno.y += bruno.vy * dt
+                    at_center = abs(bruno.y + BRUNO_H / 2 - H / 2) <= 8
+                if not bruno.fired and at_center:
+                    target = self._closest_fly((bruno.x + BRUNO_W / 2,
+                                                bruno.y + BRUNO_H / 2))
+                    if target is not None:
+                        bruno.target_id = target.id
+                        bruno.aim = tuple(map(float, target.center))
+                        bruno.aim_old = bruno.aim
+                        bruno.laser_state = "warning"
+                        bruno.laser_timer = TONGUE_WARN
+                        bruno.hit_players.clear()
+                        bruno.fired = True
+            elif bruno.laser_state == "warning":
+                bruno.laser_timer = max(0.0, bruno.laser_timer - dt)
+                target = self.players.get(bruno.target_id)
+                if target is not None and target.alive and target.connected:
+                    if bruno.laser_timer > TONGUE_LOCK:
+                        bruno.aim = tuple(map(float, target.center))
+                if bruno.laser_timer <= 1e-9:
+                    bruno.laser_state = "firing"
+                    bruno.laser_timer = self.settings.bruno_laser_duration
+                    bruno.aim_old = bruno.aim
+                    bruno.hit_players.clear()
+            else:
+                old_aim = bruno.aim
+                target = self.players.get(bruno.target_id)
+                if target is not None and target.alive and target.connected:
+                    bruno.aim = chase_point(old_aim, target.center,
+                                            self.settings.bruno_laser_speed, dt)
+                bruno.laser_timer = max(0.0, bruno.laser_timer - dt)
+                self._damage_krios_bruno_laser(bruno, old_aim, bruno.aim, previous)
+                if self.phase != PLAYING:
+                    return
+                if bruno.laser_timer <= 1e-9:
+                    bruno.laser_state = "idle"
+                    bruno.target_id = None
+            if -BRUNO_W - 4 < bruno.x < W + 4 and -BRUNO_H - 4 < bruno.y < H + 4:
+                kept.append(bruno)
+        self.krios_brunos = kept
+        if not kept:
+            self.krios_bruno_timer = max(.1, self.settings.krios_bruno_interval / frenzy)
+
+    def _update_krios_jump(self, dt: float) -> bool:
+        self.krios_jump_timer = max(0.0, self.krios_jump_timer - dt)
+        if self.krios_jump_remaining > 0:
+            self.krios_jump_remaining = max(0.0, self.krios_jump_remaining - dt)
+            progress = 1.0 - self.krios_jump_remaining / JUMP_TIME
+            smooth = progress * progress * (3.0 - 2.0 * progress)
+            self.man_x = self.krios_jump_from[0] + (self.krios_jump_to[0] - self.krios_jump_from[0]) * smooth
+            self.man_y = self.krios_jump_from[1] + (self.krios_jump_to[1] - self.krios_jump_from[1]) * smooth
+            self.man_moving = False
+            return True
+        if self.krios_jump_timer <= 1e-9 and self.krios_sword_state == "idle":
+            targets = self.alive()
+            if targets:
+                target = self.rng.choice(targets)
+                self.krios_jump_from = (self.man_x, self.man_y)
+                self.krios_jump_to = (
+                    max(0.0, min(W - KRIOS_W, target.center[0] - KRIOS_W / 2)),
+                    max(0.0, min(H - KRIOS_H, target.center[1] - KRIOS_H / 2)))
+                self.krios_jump_remaining = JUMP_TIME
+                self.krios_jump_timer = JUMP_INTERVAL
+                return True
+        return False
+
+    def _tick_krios(self, dt: float) -> None:
+        if not self.alive() or self.boss_hp <= 0:
+            self._resolve_round()
+            return
+        config = self._krios_config()
+        frenzy = self._krios_frenzy()
+        self.krios_text_timer = max(0.0, self.krios_text_timer - dt)
+        self.krios_ult_timer = max(0.0, self.krios_ult_timer - dt)
+        jumping = self._update_krios_jump(dt)
+        previous = {p.id: (p.x, p.y) for p in self.alive()}
+        previous_boss = (self.man_x, self.man_y)
+        self.man_moving = False
+        if self.krios_sword_state == "idle" and not jumping:
+            prey = self._closest_fly((self.man_x + KRIOS_W / 2, self.man_y + KRIOS_H / 2))
+            if prey is not None:
+                cx, cy = self.man_x + KRIOS_W / 2, self.man_y + KRIOS_H / 2
+                speed = self.settings.krios_speed * config["boss_speed"] * frenzy * self._boss_slow()
+                nx, ny = chase_point((cx, cy), prey.center, speed, dt)
+                self.man_x = max(0.0, min(W - KRIOS_W, nx - KRIOS_W / 2))
+                self.man_y = max(0.0, min(H - KRIOS_H, ny - KRIOS_H / 2))
+                travel = math.hypot(self.man_x - previous_boss[0], (self.man_y - previous_boss[1]) * 2)
+                self.man_moving = travel > 1e-9
+                self.walk_distance += travel
+        self._move_flies(dt)
+        self._move_balls(dt, (previous_boss, (self.bruno_x, self.bruno_y)))
+        if self.phase != PLAYING:
+            return
+        if self.boss_hp <= 0:
+            self._resolve_round()
+            return
+        self._update_krios_brunos(dt, previous)
+        if self.phase != PLAYING:
+            return
+        if config["ult"] == "hair":
+            self._update_krios_hair(dt, previous)
+            if self.phase != PLAYING:
+                return
+        self._move_krios_texts(dt, previous)
+        if self.phase != PLAYING:
+            return
+        self._move_krios_guitars(dt, previous)
+        if self.phase != PLAYING:
+            return
+        self._move_krios_drones(dt, previous)
+        if self.phase != PLAYING:
+            return
+        self._update_krios_sword(dt, previous)
+        self._resolve_round()
+
     def _separate_zhukov_fly(self, p: Player) -> None:
         """Move a fly caught inside at the start of the interview to the nearest free edge."""
         left, right = self.man_x - FLY_W, self.man_x + ZHUKOV_W
         top, bottom = self.man_y - FLY_H, self.man_y + ZHUKOV_H
         if not (left < p.x < right and top < p.y < bottom):
             return
-        # The boss can move over obstacles during preparation. Search edges of
-        # both the portrait and obstacles so separation never embeds a fly.
+        # Search edges of both the portrait and obstacles so separation never
+        # embeds a fly, including a fly attached to a moving building.
         xs = {p.x, left, right, 0, W - FLY_W}
         ys = {p.y, top, bottom, 0, H - FLY_H}
         for obstacle in self.zhukov_obstacles:
@@ -1968,17 +3114,28 @@ class Game(FlyClassRules):
             return all(not (o["x"] - FLY_W < x < o["x"] + o["w"] and
                            o["y"] - FLY_H < y < o["y"] + o["h"])
                        for o in self.zhukov_obstacles)
-        candidates = ((math.hypot(x - p.x, (y - p.y) * 2), x, y)
-                      for x in xs for y in ys if free(x, y))
+        candidates = [(math.hypot(x - p.x, (y - p.y) * 2), x, y)
+                      for x in xs for y in ys if free(x, y)]
+        if p.learning_building is not None and p.learning_until > self.elapsed:
+            o = self.zhukov_obstacles[p.learning_building]
+            touching = [entry for entry in candidates if solid_rects_touch(
+                (entry[1], entry[2], FLY_W, FLY_H), (o["x"], o["y"], o["w"], o["h"]))]
+            if touching:
+                candidates = touching
+            else:
+                p.learning_building = None
         _, p.x, p.y = min(candidates)
 
     def _move_flies(self, dt: float) -> None:
-        solids = [(o["x"], o["y"], o["w"], o["h"]) for o in self.zhukov_obstacles]
+        solids = [(o["x"], o["y"], o["w"], o["h"], ("obstacle", i))
+                  for i, o in enumerate(self.zhukov_obstacles)]
         if self.boss_type == "zhukov" and self.zhukov_state == "interview":
-            solids.append((self.man_x, self.man_y, ZHUKOV_W, ZHUKOV_H))
+            solids.append((self.man_x, self.man_y, ZHUKOV_W, ZHUKOV_H, ("boss", 0)))
         for p in self.alive():
-            if p.stunned_until > 0 and p.stunned_until > self.elapsed - dt + 1e-9:
+            if ((p.stunned_until > 0 and p.stunned_until > self.elapsed - dt + 1e-9) or
+                    (p.learning_until > 0 and p.learning_until > self.elapsed - dt + 1e-9)):
                 continue
+            p.learning_building = None
             speed = self._class_speed(p, self.elapsed - dt)
             vx, vy = ((p.dash_vx, p.dash_vy) if p.dash_remaining > 0 else
                       (p.dx * speed, p.dy * speed / 2))
@@ -1986,25 +3143,18 @@ class Game(FlyClassRules):
             # cross the mouth between ticks without getting eaten.
             steps = max(1, math.ceil(max(abs(vx), abs(vy)) * dt * 2))
             self._eat_at_mouth(p)
-            for _ in range(steps):
+            for i in range(steps):
                 if not p.alive:
                     break
-                new_x = max(0.0, min(W - FLY_W, p.x + vx * dt / steps))
-                new_y = max(0.0, min(H - FLY_H, p.y + vy * dt / steps))
-                for x, y, width, height in solids:
-                    left, right = x - FLY_W, x + width
-                    top, bottom = y - FLY_H, y + height
-                    if top < p.y < bottom:
-                        if p.x <= left < new_x: new_x = left
-                        elif p.x >= right > new_x: new_x = right
-                for x, y, width, height in solids:
-                    left, right = x - FLY_W, x + width
-                    top, bottom = y - FLY_H, y + height
-                    if left < new_x < right:
-                        if p.y <= top < new_y: new_y = top
-                        elif p.y >= bottom > new_y: new_y = bottom
+                new_x, new_y, contacts = move_solid_rect(p.x, p.y, FLY_W, FLY_H,
+                                                          vx * dt / steps, vy * dt / steps, solids)
                 p.x, p.y = new_x, new_y
                 self._eat_at_mouth(p)
+                for kind, index in contacts:
+                    if kind == "obstacle" and self.zhukov_obstacles[index]["style"]:
+                        self._teach_fly(p, index, self.elapsed - dt + (i + 1) * dt / steps)
+                if p.learning_until > 0 and p.learning_until > self.elapsed - dt + 1e-9:
+                    break
 
     def _eat_at_mouth(self, p: Player) -> None:
         self.encounter.contact(self, p)
@@ -2054,7 +3204,7 @@ class Game(FlyClassRules):
         return {
             "boss": (self.boss_hp > 0, (self.man_x, self.man_y),
                      ((0, 0), (width, 0), (width, height), (0, height))),
-            "bruno": (self.bruno_active, (self.bruno_x, self.bruno_y),
+            "bruno": (self.bruno_active and not self.bruno_flyby, (self.bruno_x, self.bruno_y),
                       ((BRUNO_W / 4, 0), (3 * BRUNO_W / 4, 0), (BRUNO_W, BRUNO_H / 2),
                        (3 * BRUNO_W / 4, BRUNO_H), (BRUNO_W / 4, BRUNO_H), (0, BRUNO_H / 2))),
         }
@@ -2064,7 +3214,7 @@ class Game(FlyClassRules):
         if self.boss_hp > 0 and (not self.bruno_active or self.final_phase):
             width, height = self.boss_size
             targets["boss"] = (self.man_x + width / 2, self.man_y + height / 2, self.boss_max_hp)
-        if self.bruno_active:
+        if self.bruno_active and not self.bruno_flyby:
             targets["bruno"] = (self.bruno_x + BRUNO_W / 2, self.bruno_y + BRUNO_H / 2, self.bruno_max_hp)
         return targets
 
@@ -2072,11 +3222,17 @@ class Game(FlyClassRules):
         """All player weapons share vulnerability and one-shot scene transitions."""
         if self.phase != PLAYING or amount <= 0 or target not in self._vulnerable_bosses():
             return
+        hp = self.bruno_hp if target == "bruno" else self.boss_hp
+        remaining = max(0, round(hp - amount, 6))
+        starts_vu = (target == "boss" and self.boss_type == "zhukov" and self.zhukov_state != "vu" and
+                     remaining * 20 < self.boss_max_hp)
+        if starts_vu and remaining == 0:
+            remaining = 1
         source = self.players.get(source_id)
         if source is not None and source.participated:
-            source.damage_dealt = round(source.damage_dealt + min(amount, self.bruno_hp if target == "bruno" else self.boss_hp), 6)
+            source.damage_dealt = round(source.damage_dealt + (hp - remaining), 6)
         if target == "bruno":
-            self.bruno_hp = max(0, round(self.bruno_hp - amount, 6))
+            self.bruno_hp = remaining
             self.bruno_hit = .12
             if self.bruno_hp == 0:
                 self.bruno_active = False
@@ -2087,24 +3243,30 @@ class Game(FlyClassRules):
                 self.bruno_laser_warning = 0.0
                 self.bruno_laser_target = None
         else:
-            self.boss_hp = max(0, round(self.boss_hp - amount, 6))
+            self.boss_hp = remaining
             self.boss_hit = .12
-            self.encounter.on_hit(self)
+            if starts_vu:
+                self._begin_zhukov_vu()
+            else:
+                self.encounter.on_hit(self)
 
-    def _obstacle_hit(self, x, y, end_x, end_y):
+    def _obstacle_hit(self, x, y, end_x, end_y, previous=None, positions=None):
         """Return the first contact with a solid arena obstacle, if any."""
         hits = []
-        for obstacle in self.zhukov_obstacles:
+        for index, obstacle in enumerate(self.zhukov_obstacles):
             ox, oy, width, height = (obstacle[key] for key in ("x", "y", "w", "h"))
+            if positions is not None:
+                ox, oy = positions[index]
+            old_x, old_y = previous[index] if previous is not None else (ox, oy)
             shape = ((0, 0), (width, 0), (width, height), (0, height))
-            t = segment_polygon_hit(x - ox, y - oy, end_x - ox, end_y - oy, shape)
+            t = segment_polygon_hit(x - old_x, y - old_y, end_x - ox, end_y - oy, shape)
             if t is not None:
                 hits.append(t)
         return min(hits, default=None)
 
-    def _cast_weapon_ray(self, eye, aim, boss_positions=None):
+    def _cast_weapon_ray(self, eye, aim, boss_positions=None, obstacle_positions=None):
         end = laser_endpoint(eye, aim)
-        obstacle_hit = self._obstacle_hit(*eye, *end)
+        obstacle_hit = self._obstacle_hit(*eye, *end, positions=obstacle_positions)
         hits = [(obstacle_hit, None)] if obstacle_hit is not None else []
         for target, (active, (bx, by), shape) in self._boss_shapes().items():
             if active:
@@ -2119,13 +3281,13 @@ class Game(FlyClassRules):
             end = (eye[0] + (end[0] - eye[0]) * t, eye[1] + (end[1] - eye[1]) * t)
         return eye, end, target
 
-    def _weapon_ray_groups(self, player, position=None, boss_positions=None, at=None):
+    def _weapon_ray_groups(self, player, position=None, boss_positions=None, at=None, obstacle_positions=None):
         mode = self._weapon_kind(player, at)
         if mode not in BEAM_WEAPONS:
             return []
         px, py = position if position is not None else (player.x, player.y)
         eyes = [(px + dx, py + .5) for dx in (2.5, 4.5)] if mode == "eye_laser" else [(px + 3, py + 2)]
-        groups = [([self._cast_weapon_ray(eye, player.fire_aim, boss_positions) for eye in eyes], 1.0)]
+        groups = [([self._cast_weapon_ray(eye, player.fire_aim, boss_positions, obstacle_positions) for eye in eyes], 1.0)]
         return groups
 
     def _player_laser_rays(self, player, position=None, boss_positions=None):
@@ -2142,11 +3304,15 @@ class Game(FlyClassRules):
         old = getattr(self, "_previous_bosses", current_bosses)
         bosses = {key: (old[key][0] * (1 - fraction) + x * fraction, old[key][1] * (1 - fraction) + y * fraction)
                   for key, (x, y) in current_bosses.items()}
+        current_obstacles = [(o["x"], o["y"]) for o in self.zhukov_obstacles]
+        old_obstacles = self._previous_obstacles if len(self._previous_obstacles) == len(current_obstacles) else current_obstacles
+        obstacles = [(ox + (x - ox) * fraction, oy + (y - oy) * fraction)
+                     for (ox, oy), (x, y) in zip(old_obstacles, current_obstacles)]
         result = []
         for player in players:
             px, py = previous.get(player.id, (player.x, player.y))
             position = px * (1 - fraction) + player.x * fraction, py * (1 - fraction) + player.y * fraction
-            for rays, _ in self._weapon_ray_groups(player, position, bosses, at):
+            for rays, _ in self._weapon_ray_groups(player, position, bosses, at, obstacles):
                 result.extend((player, start, end) for start, end, _ in rays)
         return result
 
@@ -2193,7 +3359,8 @@ class Game(FlyClassRules):
         if self.phase != PLAYING:
             return
         candidates = []
-        for collection in (self.arrows, self.questions, self.torpedoes, self.turnstiles):
+        for collection in (self.arrows, self.questions, self.torpedoes, self.turnstiles,
+                           self.krios_texts, self.krios_drones):
             for projectile in collection:
                 cells = projectile.cells(projectile.x, projectile.y) if isinstance(projectile, (Arrow, Turnstile)) else projectile.cells()
                 point = min(((cell[0], cell[1]) for cell in cells), key=lambda cell: math.hypot(cell[0] - x, (cell[1] - y) * 2))
@@ -2227,7 +3394,7 @@ class Game(FlyClassRules):
     def _shield_blocks(self, cells, fraction=1.0, previous=None):
         return self._class_intercepts(cells, fraction, previous)
 
-    def _move_balls(self, dt: float, previous_bosses=None) -> None:
+    def _move_balls(self, dt: float, previous_bosses=None, previous_obstacles=None, coconut_origins=None) -> None:
         previous_man, previous_bruno = previous_bosses or (
             (self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
         width, height = self.boss_size
@@ -2241,7 +3408,7 @@ class Game(FlyClassRules):
                 break
             new_x, new_y = ball.x + ball.vx * dt, ball.y + ball.vy * dt
             # Relative segments also catch bosses crossing the shot between frames.
-            obstacle_hit = self._obstacle_hit(ball.x, ball.y, new_x, new_y)
+            obstacle_hit = self._obstacle_hit(ball.x, ball.y, new_x, new_y, previous=previous_obstacles)
             hits = [(obstacle_hit, None)] if obstacle_hit is not None else []
             for name, active, previous, current, shape in (
                 ("boss", self.boss_hp > 0, previous_man, (self.man_x, self.man_y), man_shape),
@@ -2252,9 +3419,22 @@ class Game(FlyClassRules):
                                               new_x - current[0], new_y - current[1], shape)
                     if hit is not None:
                         hits.append((hit, name))
+            if coconut_origins:
+                for coconut, (old_x, old_y) in coconut_origins.items():
+                    x, y = coconut.center
+                    hit = segment_polygon_hit(ball.x - old_x, ball.y - old_y, new_x - x, new_y - y, COCONUT_SHAPE)
+                    if hit is not None:
+                        hits.append((hit, coconut))
             if hits:
-                target = min(hits, key=lambda hit: hit[0])[1]
-                if target is not None:
+                fraction, target = min(hits, key=lambda hit: hit[0])
+                if isinstance(target, Coconut):
+                    target.hits -= 1
+                    if target.hits == 0:
+                        old_x, old_y = coconut_origins.pop(target)
+                        x, y = target.center
+                        self._resolve_zhukov_coconut(target, "ban", (old_x + (x - old_x) * fraction,
+                                                                     old_y + (y - old_y) * fraction))
+                elif target is not None:
                     owner = self.players.get(ball.owner_id)
                     if ball.overload and owner and owner.alive and owner.skills.e_until > self.elapsed and target in self._vulnerable_bosses():
                         owner.skills.e_until = min(owner.skills.overload_cap, owner.skills.e_until + self.settings.ace_overload_hit_extension)
@@ -2479,6 +3659,9 @@ class Game(FlyClassRules):
         self.pickups.heal_credit.pop(p.id, None)
         p.effects.clear()
         p.fire_until = 0.0
+        p.learning_until = 0.0
+        p.learning_building = None
+        p.learning_contacts.clear()
         p.skills.q_until = p.skills.e_until = p.skills.haste_until = p.skills.guard_until = 0.0
         p.skills.charges = 0
         p.hp = 0
@@ -2681,18 +3864,79 @@ class Game(FlyClassRules):
                                  "particles": [{"x": x, "y": y,
                                                 "progress": max(0.0, min(1.0, (self.elapsed - at) / MENTOR_MONEY_PARTICLE_SECONDS))}
                                                for x, y, at in self.mentor_money_particles]}},
-            "zhukov": {"obstacles": [dict(o) for o in self.zhukov_obstacles],
+            "krios": {"phase": self.krios_phase,
+                      "phases": len(KRIOS_PHASES),
+                      "name": self._krios_config()["name"],
+                      "chocolate": self.krios_chocolate,
+                      "frenzy": self._krios_frenzy(),
+                      "jumping": self.krios_jump_remaining > 0,
+                      "jump_progress": round(1 - self.krios_jump_remaining / JUMP_TIME, 3)
+                      if self.krios_jump_remaining > 0 else 0,
+                      "ult": {"kind": self._krios_config()["ult"],
+                              "name": self._krios_config()["ult_name"],
+                              "state": (self.krios_hair_state if self._krios_config()["ult"] == "hair"
+                                        else self.krios_sword_state if self._krios_config()["ult"] == "sword"
+                                        else self.krios_ult_state),
+                              "timer": round(max(0.0,
+                                                 self.krios_hair_timer if self._krios_config()["ult"] == "hair"
+                                                 else (self.krios_sword_timer if self.krios_sword_state != "idle"
+                                                       else self.krios_sword_cooldown) if self._krios_config()["ult"] == "sword"
+                                                 else self.krios_ult_timer), 3)},
+                      "hair": {"state": self.krios_hair_state,
+                               "timer": round(max(0.0, self.krios_hair_timer), 3),
+                               "angle": round(self.krios_hair_angle, 3),
+                               "cells": [list(cell) for cell in self._krios_hair_cells()]
+                               if self._krios_config()["ult"] == "hair" and
+                               self.krios_hair_state != "idle" else []},
+                      "texts": [{"kind": text.kind, "text": text.text,
+                                 "x": round(text.x, 2), "y": round(text.y, 2),
+                                 "cells": [list(cell) for cell in text.cells()]}
+                                for text in self.krios_texts],
+                      "guitars": [{"cells": [list(cell) for cell in guitar.cells()]}
+                                  for guitar in self.krios_guitars],
+                      "drones": [{"kind": drone.kind,
+                                  "cells": [list(cell) for cell in drone.cells()]}
+                                 for drone in self.krios_drones],
+                      "brunos": [{"x": bruno.x, "y": bruno.y, "side": bruno.side,
+                                  "laser": {
+                                      "active": bruno.laser_state == "firing",
+                                      "warning": bruno.laser_state == "warning",
+                                      "target": bruno.aim,
+                                      "eyes": [(bruno.x + dx, bruno.y + dy) for dx, dy in BRUNO_EYES],
+                                      "ends": [laser_endpoint((bruno.x + dx, bruno.y + dy), bruno.aim)
+                                               for dx, dy in BRUNO_EYES],
+                                      "name": (self.players[bruno.target_id].name
+                                               if bruno.target_id in self.players else ""),
+                                  }} for bruno in self.krios_brunos],
+                      "sword": {"state": self.krios_sword_state,
+                                "mode": self.krios_sword_mode,
+                                "timer": round(max(0.0, self.krios_sword_timer), 3),
+                                "cells": [list(cell) for cell in self._krios_sword_cells()]
+                                if self.krios_sword_state != "idle" else [],
+                                "label": KRIOS_SWORD_LABEL}},
+            "zhukov": {"obstacles": [{"x": o["x"], "y": o["y"], "w": o["w"], "h": o["h"],
+                                      "style": o["style"],
+                                      "label": (ZHUKOV_INTERVIEW_LABELS[(i // 2) % len(ZHUKOV_INTERVIEW_LABELS)]
+                                                if o["style"] and self.zhukov_state == "interview" else o["label"])}
+                                     for i, o in enumerate(self.zhukov_obstacles)],
                        "state": self.zhukov_state, "stage_timer": round(self.zhukov_stage_timer, 3),
+                       "boost_remaining": round(max(0.0, self.zhukov_boost_until - self.elapsed), 3),
                        "blush": self.zhukov_blush > 0,
                        "typing": "log.info()" if int(self.elapsed * 6) % 2 == 0 else "sout",
-                       "scene_progress": max(0.0, min(1.0, 1 - self.timer / (
-                           DRINK_SECONDS if self.scene == "zhukov_drink" else
-                           DEATH_SECONDS if self.scene == "zhukov_death" else RETURN_SECONDS))),
+                       "scene_progress": max(0.0, 1 - self.timer / ZHUKOV_SCENES[self.scene][0])
+                                         if self.scene in ZHUKOV_SCENES else 0.0,
                        "book_warning": self.zhukov_book_timer > BOOK_SWING,
                        "book": self._zhukov_book_cells() if self.boss_type == "zhukov" and
                                self.zhukov_state == "preparation" and not self.scene else [],
                        "questions": [{"cells": q.cells(), "hue": q.hue, "reflected": q.reflected} for q in self.questions],
-                       "keyboards": [keyboard.cells() for keyboard in self.flying_keyboards]},
+                       "keyboards": [keyboard.cells() for keyboard in self.flying_keyboards],
+                       "coconuts": [{"cells": coconut.cells(), "x": coconut.x, "y": coconut.y,
+                                     "crack": None if coconut.falling else 1 - coconut.crack_remaining / COCONUT_CRACK_SECONDS,
+                                     "radius": COCONUT_RADIUS} for coconut in self.coconuts],
+                       "coconut_effects": [{"x": effect["x"], "y": effect["y"], "kind": effect["kind"],
+                                            "radius": effect["radius"],
+                                            "progress": max(0.0, 1 - (effect["until"] - self.elapsed) / COCONUT_EFFECT_SECONDS)}
+                                           for effect in self.coconut_effects]},
             "bruno": {"active": self.bruno_active, "hp": self.bruno_hp,
                       "burning": "bruno" in self.pickups.burns,
                       "frozen": self.pickups.frozen.get("bruno", 0) > self.elapsed,
@@ -2730,6 +3974,8 @@ class Game(FlyClassRules):
                 "dash_vx": p.dash_vx, "dash_vy": p.dash_vy,
                 "stunned": self.elapsed + 1e-9 < p.stunned_until,
                 "stun_remaining": round(max(0.0, p.stunned_until - self.elapsed), 4),
+                "learning": self.elapsed + 1e-9 < p.learning_until,
+                "learning_remaining": round(max(0.0, p.learning_until - self.elapsed), 4),
                 "weapon": self._weapon_kind(p),
                 "companions": self._companion_positions(p) if p.alive and p.connected else [],
                 "healing_radius": self.settings.healing_cloud_radius if self._has_effect(p, "healing_cloud") else 0,

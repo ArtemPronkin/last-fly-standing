@@ -316,6 +316,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <button type="button" id="settingsTab-bruno" role="tab" aria-controls="settingsPanel-bruno" aria-selected="false" tabindex="-1" data-settings-tab="bruno">Bruno</button>
                 <button type="button" id="settingsTab-zhukov" role="tab" aria-controls="settingsPanel-zhukov" aria-selected="false" tabindex="-1" data-settings-tab="zhukov">Кирилл Жуков</button>
                 <button type="button" id="settingsTab-mentor" role="tab" aria-controls="settingsPanel-mentor" aria-selected="false" tabindex="-1" data-settings-tab="mentor">IT MENTOR</button>
+                <button type="button" id="settingsTab-krios" role="tab" aria-controls="settingsPanel-krios" aria-selected="false" tabindex="-1" data-settings-tab="krios">@krios2146</button>
                 <button type="button" id="settingsTab-damage" role="tab" aria-controls="settingsPanel-damage" aria-selected="false" tabindex="-1" data-settings-tab="damage">Урон по игрокам</button>
                 <button type="button" id="settingsTab-arrows" role="tab" aria-controls="settingsPanel-arrows" aria-selected="false" tabindex="-1" data-settings-tab="arrows">Стрелы</button>
                 <button type="button" id="settingsTab-turnstiles" role="tab" aria-controls="settingsPanel-turnstiles" aria-selected="false" tabindex="-1" data-settings-tab="turnstiles">Турникеты</button>
@@ -336,6 +337,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <option value="bruno">Bruno</option>
                 <option value="zhukov">Кирилл Жуков</option>
                 <option value="mentor">IT MENTOR</option>
+                <option value="krios">@krios2146</option>
                 <option value="damage">Урон по игрокам</option>
                 <option value="arrows">Стрелы</option>
                 <option value="turnstiles">Турникеты</option>
@@ -447,7 +449,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingLightningChainInterval">Пауза между разрядами (с)<input id="settingLightningChainInterval" type="number" min="0.1" max="10" step="any" required></label>
                 <label for="settingLightningChainRadius">Радиус перескока (ед.)<input id="settingLightningChainRadius" type="number" min="1" max="100" step="any" required></label>
               </div>
-              <p style="font-size:12px">Удерживайте ЛКМ: луч уничтожает стрелы, вопросы и торпеды. В финале дополнительный разряд перескакивает во второго босса в радиусе; до финала усиливает попадание и уничтожает ближайший снаряд.</p>
+              <p style="font-size:12px">Удерживайте ЛКМ: луч уничтожает стрелы, вопросы и торпеды, безопасно разбивает кокосы Жукова. В финале дополнительный разряд перескакивает во второго босса в радиусе; до финала усиливает попадание и уничтожает ближайший снаряд.</p>
             </fieldset>
             <fieldset id="settingsPanel-support" role="tabpanel" aria-labelledby="settingsTab-support" data-settings-category="support" hidden>
               <legend>Лечение, кофе и реанимация</legend>
@@ -507,7 +509,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingZhukovBookDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Методичка: урон за волну (×)<input id="settingZhukovBookDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingZhukovStun">Стан методички (с)<input id="settingZhukovStun" type="number" min="0" max="5" step="any" required></label>
                 <label for="settingZhukovBookCooldown">Пауза между ударами (с)<input id="settingZhukovBookCooldown" type="number" min="0.1" max="30" step="any" required></label>
-                <label for="settingZhukovStage">Длительность состояния (с)<input id="settingZhukovStage" type="number" min="1" max="300" step="any" required></label>
+                <label for="settingZhukovStage">Длительность подготовки и собеса (с)<input id="settingZhukovStage" type="number" min="1" max="300" step="any" required></label>
                 <label for="settingZhukovHeal">Лечение от текущих HP (%)<input id="settingZhukovHeal" type="number" min="0" max="100" step="any" required></label>
                 <label for="settingZhukovQuestionInterval">Интервал вопросов (с)<input id="settingZhukovQuestionInterval" type="number" min="0.2" max="10" step="any" required></label>
                 <label for="settingZhukovQuestionSpeed">Скорость вопросов (ед./с)<input id="settingZhukovQuestionSpeed" type="number" min="1" max="100" step="any" required></label>
@@ -517,7 +519,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingZhukovKeyboardDamage">Урон клавиатуры<input id="settingZhukovKeyboardDamage" type="number" min="0" max="10000" step="1" required></label>
                 <label for="settingZhukovKeyboardDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Клавиатура: урон за волну (×)<input id="settingZhukovKeyboardDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
               </div>
-              <p style="font-size:12px">Подготовка: погоня и методичка со станом. Собес: log.info(), sout и рикошеты вопросов. Между состояниями — короткие анимации без урона.</p>
+              <p style="font-size:12px">Коробки и здания движутся; здания удерживают мух на обучении 1 с. При касании препятствия Жуков ускоряется и чаще бьёт методичкой. На собесе объекты кружат вокруг него и прикрывают от выстрелов; вопросы рикошетят.</p>
             </fieldset>
             <fieldset id="settingsPanel-mentor" role="tabpanel" aria-labelledby="settingsTab-mentor" data-settings-category="mentor" hidden>
               <legend>IT MENTOR</legend>
@@ -538,6 +540,40 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingMentorTorpedoDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Торпеды IT MENTOR: урон за волну (×)<input id="settingMentorTorpedoDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
               </div>
               <p style="font-size:12px">Лучи на ¼, ½ и ¾ арены: проекция → атака → пауза. Толщина 2 ед. = 2 столбца или 1 строка. Залп из 8 торпед при 80%, 60%, 40% и 20% ХП.</p>
+            </fieldset>
+            <fieldset id="settingsPanel-krios" role="tabpanel" aria-labelledby="settingsTab-krios" data-settings-category="krios" hidden>
+              <legend>@krios2146</legend>
+              <label for="kriosPresetSelect">Пресет сложности<select id="kriosPresetSelect"><option value="">Загрузка…</option></select></label>
+              <div class="room-actions" style="justify-content:flex-start;margin-bottom:10px">
+                <button type="button" class="ghost" id="applyKriosPresetBtn">Применить пресет</button>
+              </div>
+              <p id="kriosPresetHint" style="font-size:12px">Пресет заполняет поля. Нажмите «Сохранить всё», чтобы применить его к комнате.</p>
+              <div class="settings-grid">
+                <label for="settingKriosHp">HP на игрока<input id="settingKriosHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingKriosSpeed">Скорость преследования (ед./с)<input id="settingKriosSpeed" type="number" min="0" max="200" step="any" required></label>
+                <label for="settingKriosTextInterval">Пауза между текстами (с)<input id="settingKriosTextInterval" type="number" min="0.2" max="10" step="any" required></label>
+                <label for="settingKriosTextSpeed">Скорость текстов (ед./с)<input id="settingKriosTextSpeed" type="number" min="1" max="100" step="any" required></label>
+                <label for="settingKriosTextDamage">Урон текстов<input id="settingKriosTextDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingKriosHairInterval">Волосы: пауза между ультами (с)<input id="settingKriosHairInterval" type="number" min="1" max="120" step="any" required></label>
+                <label for="settingKriosHairWarning">Волосы: предупреждение (с)<input id="settingKriosHairWarning" type="number" min="0.1" max="10" step="any" required></label>
+                <label for="settingKriosHairDuration">Волосы: вращение (с)<input id="settingKriosHairDuration" type="number" min="0.1" max="30" step="any" required></label>
+                <label for="settingKriosHairSpeed">Волосы: скорость (рад/с)<input id="settingKriosHairSpeed" type="number" min="0.1" max="20" step="any" required></label>
+                <label for="settingKriosHairRadius">Волосы: радиус (ед.)<input id="settingKriosHairRadius" type="number" min="1" max="80" step="any" required></label>
+                <label for="settingKriosHairDamage">Волосы: урон<input id="settingKriosHairDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingKriosDroneInterval">Дроны: пауза (с)<input id="settingKriosDroneInterval" type="number" min="0.1" max="60" step="any" required></label>
+                <label for="settingKriosDroneSpeed">Дроны: скорость (ед./с)<input id="settingKriosDroneSpeed" type="number" min="1" max="200" step="any" required></label>
+                <label for="settingKriosDroneDamage">Дроны: урон<input id="settingKriosDroneDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingKriosUltInterval">Ульта: пауза между залпами (с)<input id="settingKriosUltInterval" type="number" min="1" max="60" step="any" required></label>
+                <label for="settingKriosUltCount">Ульта: снарядов в залпе<input id="settingKriosUltCount" type="number" min="1" max="20" step="1" required></label>
+                <label for="settingKriosBrunoInterval">Бруно: пауза между пролётами (с)<input id="settingKriosBrunoInterval" type="number" min="1" max="120" step="any" required></label>
+                <label for="settingKriosFrenzy">Финальная фаза: множитель темпа<input id="settingKriosFrenzy" type="number" min="1" max="10" step="any" required></label>
+                <label for="settingKriosSwordCooldown">Меч: пауза между ударами (с)<input id="settingKriosSwordCooldown" type="number" min="0.1" max="30" step="any" required></label>
+                <label for="settingKriosSwordWarning">Меч: пауза перед атакой (с)<input id="settingKriosSwordWarning" type="number" min="0.1" max="5" step="any" required></label>
+                <label for="settingKriosSwordSpeed">Меч: скорость атаки (×)<input id="settingKriosSwordSpeed" type="number" min="0.1" max="5" step="any" required></label>
+                <label for="settingKriosSwordRange">Меч: длина (ед.)<input id="settingKriosSwordRange" type="number" min="1" max="120" step="any" required></label>
+                <label for="settingKriosSwordDamage">Меч: урон<input id="settingKriosSwordDamage" type="number" min="0" max="10000" step="1" required></label>
+              </div>
+              <p style="font-size:12px">Пять фаз: джавист (гитары) → Тбилиси (волосы) → Go/Vim (LinkedIn) → Дубай (Герани) → шоколадный рот (длинный меч Z ЛИБЕРАЛОВ). В финале мимо пролетает Bruno и бьёт лазерами; пауза настраивается. Тело босса твёрдое для мух.</p>
             </fieldset>
             <fieldset id="settingsPanel-damage" role="tabpanel" aria-labelledby="settingsTab-damage" data-settings-category="damage" hidden>
               <legend>Урон по игрокам</legend>
@@ -672,6 +708,126 @@ const ZHUKOV = {
     "     I will be back"
   ]
 };
+const KRIOS_BODIES = [
+  String.raw`        .-=======-.
+       /  ______  \
+      |  /      \  |
+     [| |  (o)(o) | |]
+      | |    __   | |
+      |  \  /__\  /  |
+       \  \____/  /
+        '.____.'
+     ___|  JAVA  |___
+    /   |        |   \
+   |    |        |    |
+   |    |        |    |
+   |     \      /     |
+    \_____\    /_____/
+          |  |
+          |  |
+         /|  |\
+        /_|__|_`.split("\n"),
+  String.raw`        .-=======-.
+       /  ______  \
+      |  / ~~~~ \  |
+      | |  (o)(o) | |
+      | |   ~~~~   | |
+      |  \  /__\  /  |
+       \  \____/  /
+        '.____.'
+     ___|TBILISI |___
+    /   |  ~~~~  |   \
+   |    |        |    |
+   |    |        |    |
+   |     \      /     |
+    \_____\    /_____/
+          |  |
+          |  |
+         /|  |\
+        /_|__|_`.split("\n"),
+  String.raw`        .-=======-.
+       /  ______  \
+      |  /      \  |
+      | | [o][o] | |
+      | |    __   | |
+      |  \  /__\  /  |
+       \  \____/  /
+        '.____.'
+     ___|  GO    |___
+    /   | [][][] |   \
+   |    |        |    |
+   |    |        |    |
+   |     \      /     |
+    \_____\    /_____/
+          |  |
+          |  |
+         /|  |\
+        /_|__|_`.split("\n"),
+  String.raw`        .-=======-.
+       /  ______  \
+      |  /      \  |
+      | |  (o)(o) | |
+      | |   ____   | |
+      |  \  /__\  /  |
+       \  \____/  /
+        '.____.'
+     ___| DUBAI  |___
+    /   |   $$   |   \
+   |    |        |    |
+   |    |        |    |
+   |     \      /     |
+    \_____\    /_____/
+          |  |
+          |  |
+         /|  |\
+        /_|__|_`.split("\n"),
+  String.raw`        .-=======-.
+       /  ______  \
+      |  / \/\/ \  |
+      | |  (o)(o) | |
+      | |   @@@@  | |
+      |  \  /__\  /  |
+       \  \_/\/\_/  /
+        '.____.'
+     ___|  Z     |___
+    /   | \/\/\/ |   \
+   |    |        |    |
+   |    |  //\\  |    |
+   |     \      /     |
+    \__\__\    /__/__/
+          |  |
+          |  |
+         /|  |\
+        /_|__|_`.split("\n")
+];
+const KRIOS_BODY = KRIOS_BODIES[0];
+const KRIOS_HAIR = String.raw`     .-~~~~~~~~-.
+    /  ~~~~~~~~  \
+   /  ~~        ~~ \
+  |  ~~          ~~ |
+  | ~~            ~~|
+  | ~~            ~~|
+   \ ~~          ~~ /
+    \ ~~        ~~ /`.split("\n");
+const KRIOS_DRONE = String.raw`   /\
+__/  \__
+\  /\  /
+ \/  \/`.split("\n");
+const KRIOS_GUITAR = String.raw`     _____
+    /     \
+   | (   ) |
+   |   |   |
+    \__|__/
+       |
+       |
+       |`.split("\n");
+const KRIOS_SWORD_LABEL = "Z ЛИБЕРАЛОВ";
+const KRIOS_HAIR_COLOR = "#f97316";
+const KRIOS_HAIR_LIGHT = "#fdba74";
+const KRIOS_HAIR_SHADOW = "#7c2d12";
+const KRIOS_CHOCOLATE = "#5b2c0e";
+const KRIOS_CHOCOLATE_LIGHT = "#7c3f18";
+
 const MENTOR = [
   "      .-~~~~~-.",
   "    .'  ////// `.",
@@ -840,6 +996,19 @@ const SETTING_FIELDS = {
   mentor_beam_duration: "settingMentorBeamDuration", mentor_beam_cooldown: "settingMentorBeamCooldown",
   mentor_beam_damage: "settingMentorBeamDamage", mentor_torpedo_interval: "settingMentorTorpedoInterval",
   mentor_torpedo_speed: "settingMentorTorpedoSpeed", mentor_torpedo_damage: "settingMentorTorpedoDamage",
+  krios_hp: "settingKriosHp", krios_speed: "settingKriosSpeed",
+  krios_text_interval: "settingKriosTextInterval", krios_text_speed: "settingKriosTextSpeed",
+  krios_text_damage: "settingKriosTextDamage",
+  krios_hair_interval: "settingKriosHairInterval", krios_hair_warning: "settingKriosHairWarning",
+  krios_hair_duration: "settingKriosHairDuration", krios_hair_speed: "settingKriosHairSpeed",
+  krios_hair_radius: "settingKriosHairRadius", krios_hair_damage: "settingKriosHairDamage",
+  krios_drone_interval: "settingKriosDroneInterval", krios_drone_speed: "settingKriosDroneSpeed",
+  krios_drone_damage: "settingKriosDroneDamage", krios_frenzy_multiplier: "settingKriosFrenzy",
+  krios_ult_interval: "settingKriosUltInterval", krios_ult_count: "settingKriosUltCount",
+  krios_bruno_interval: "settingKriosBrunoInterval",
+  krios_sword_cooldown: "settingKriosSwordCooldown", krios_sword_range: "settingKriosSwordRange",
+  krios_sword_warning: "settingKriosSwordWarning", krios_sword_speed: "settingKriosSwordSpeed",
+  krios_sword_damage: "settingKriosSwordDamage",
   turnstile_speed_multiplier: "settingTurnstileSpeed", turnstile_interval_multiplier: "settingTurnstileInterval",
   turnstile_damage: "settingTurnstileDamage",
   bruno_laser_cooldown: "settingLaserCooldown", bruno_laser_duration: "settingLaserDuration", laser_damage: "settingLaserDamage",
@@ -1201,7 +1370,7 @@ canvas.addEventListener("lostpointercapture", event => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopFiring(); });
 function dash() {
   const me = state?.players.find(p => p.id === myId);
-  if (state?.phase !== "playing" || !me?.alive || me.stunned || me.dashing || me.stamina < (me.dash_cost ?? state.settings.dash_cost)) return;
+  if (state?.phase !== "playing" || !me?.alive || me.stunned || me.learning || me.dashing || me.stamina < (me.dash_cost ?? state.settings.dash_cost)) return;
   syncInput();
   send({t: "dash"});
 }
@@ -1380,6 +1549,36 @@ function closeSettings() {
   $("settingsBtn").setAttribute("aria-expanded", "false");
   if (wasOpen && !$("lobby").hidden) $("settingsBtn").focus();
 }
+let kriosPresets = null;
+async function loadKriosPresets() {
+  if (kriosPresets) return;
+  try {
+    const response = await fetch("/api/krios-presets", {cache: "no-store"});
+    if (!response.ok) throw new Error();
+    kriosPresets = (await response.json()).presets;
+    const select = $("kriosPresetSelect");
+    select.replaceChildren(...kriosPresets.map(preset => {
+      const option = document.createElement("option");
+      option.value = preset.id; option.textContent = preset.name;
+      return option;
+    }));
+    select.value = "5";
+  } catch {
+    $("kriosPresetSelect").replaceChildren(new Option("Пресеты недоступны", ""));
+    $("kriosPresetHint").textContent = "Не удалось загрузить пресеты сложности.";
+  }
+}
+async function applyKriosPreset() {
+  await loadKriosPresets();
+  if (!kriosPresets || state?.host !== myId || !state) return;
+  const preset = kriosPresets.find(item => item.id === $("kriosPresetSelect").value);
+  if (!preset) return;
+  for (const [key, id] of Object.entries(SETTING_FIELDS)) {
+    if (key in preset.settings) $(id).value = preset.settings[key];
+  }
+  $("settingsStatus").textContent = `Пресет «${preset.name}» заполнен. Нажмите «Сохранить всё».`;
+}
+
 function settingsResult(message) {
   settingsPending = false;
   if (message.ok) {
@@ -1406,11 +1605,13 @@ $("settingsBtn").addEventListener("click", () => {
     $("settingsBtn").setAttribute("aria-expanded", "true");
     $("settingsStatus").textContent = "";
     $("closeSettingsBtn").focus();
+    loadKriosPresets();
   }
   updateUi();
 });
 $("cancelSettingsBtn").addEventListener("click", () => { closeSettings(); updateUi(); });
 $("closeSettingsBtn").addEventListener("click", () => { closeSettings(); updateUi(); });
+$("applyKriosPresetBtn").addEventListener("click", applyKriosPreset);
 $("settingsForm").addEventListener("submit", event => {
   event.preventDefault();
   if (settingsPending || state?.host !== myId || !["lobby", "round_over", "match_over"].includes(state.phase) || !validateSettings()) return;
@@ -1489,15 +1690,20 @@ function updateUi() {
     }));
     selector.value = state.settings.boss_type;
   }
-  const target = state.bruno.active ? state.bruno : state.boss;
-  const targetName = state.bruno.active ? "Bruno" : state.boss.type === "timur" ? "ТИМУР" : (state.boss.name || state.boss.type).toUpperCase();
-  $("bossName").textContent = targetName + (state.bruno.laser.warning ? " · ПРИЦЕЛ" : state.bruno.laser.active ? " · ЛАЗЕРЫ" : "");
+  const brunoTarget = state.bruno.active && !state.bruno.flyby;
+  const target = brunoTarget ? state.bruno : state.boss;
+  let targetName = brunoTarget ? "Bruno" : state.boss.type === "timur" ? "ТИМУР" : (state.boss.name || state.boss.type).toUpperCase();
+  if (state.boss.type === "krios" && state.krios) {
+    targetName = `${state.boss.name} · ФАЗА ${state.krios.phase}/${state.krios.phases} · ${state.krios.name}`;
+  }
+  const zhukovVu = state.boss.type === "zhukov" && state.zhukov?.state === "vu";
+  $("bossName").textContent = targetName + (zhukovVu ? " · Выход на ВУ" : state.bruno.laser.warning ? " · ПРИЦЕЛ" : state.bruno.laser.active ? " · ЛАЗЕРЫ" : "");
   $("bossHp").textContent = `${target.hp} / ${target.max_hp} HP`;
   $("bossFill").style.width = `${100 * target.hp / target.max_hp}%`;
   $("bossHealth").setAttribute("aria-label", `${targetName} HP`);
   $("bossHealth").setAttribute("aria-valuenow", target.hp);
   $("bossHealth").setAttribute("aria-valuemax", target.max_hp);
-  $("timurBar").hidden = !(state.final_phase && state.bruno.active);
+  $("timurBar").hidden = !(state.final_phase && state.bruno.active && !state.bruno.flyby);
   $("timurHp").textContent = `${state.boss.hp} / ${state.boss.max_hp} HP`;
   $("timurFill").style.width = `${100 * state.boss.hp / state.boss.max_hp}%`;
   $("timurHealth").setAttribute("aria-valuenow", state.boss.hp);
@@ -1517,6 +1723,7 @@ function updateUi() {
     hearts.className = "hearts";
     hearts.textContent = " " + healthText(p);
     if (p.stunned) hearts.textContent += ` · СТАН ${(Math.ceil(p.stun_remaining * 10) / 10).toFixed(1)}с`;
+    if (p.learning) hearts.textContent += ` · Обучение ${(Math.ceil(p.learning_remaining * 10) / 10).toFixed(1)}с`;
     for (const effect of p.effects || []) hearts.textContent += ` · ${effect.icon} ${Math.ceil(effect.remaining)}с`;
     hearts.setAttribute("aria-label", `${p.name}: ${p.hp} / ${p.max_hp} HP`);
     el.append(hearts);
@@ -1528,6 +1735,8 @@ function updateUi() {
   if (!showPanel) { closeSettings(); $("settingsStatus").textContent = ""; }
   const editable = isHost && showPanel && !settingsPending;
   for (const id of Object.values(SETTING_FIELDS)) $(id).disabled = !editable;
+  $("kriosPresetSelect").disabled = !editable;
+  $("applyKriosPresetBtn").disabled = !editable;
   $("saveSettingsBtn").hidden = !isHost;
   $("saveSettingsBtn").disabled = !editable;
   $("cancelSettingsBtn").disabled = settingsPending;
@@ -1538,6 +1747,7 @@ function updateUi() {
   $("settingsSummary").textContent = `Players ${config.player_hp} HP · Shot ${config.attack_cooldown}s · Стамина ${config.stamina_max}, +${config.stamina_regen}/с · Дэш: ${config.dash_cost}, ${config.dash_duration}с, ${config.dash_distance} ед. · Bosses: Тимур ${config.boss_hp}, Bruno ${config.bruno_hp} HP на игрока (× число игроков при старте/рестарте) · Лазеры: ${config.bruno_laser_duration}с, КД ${config.bruno_laser_cooldown}с · Слежение: лазеры ${config.bruno_laser_speed}, язык ${config.tongue_chase_speed} · Damage: arrow ${config.arrow_damage}, tongue ${config.tongue_damage}, mouth ${config.mouth_damage}, laser ${config.laser_damage}, турникеты ${config.turnstile_damage} · Arrows: speed ×${config.arrow_speed_multiplier}, spawn ×${config.arrow_spawn_multiplier} · ${config.arrow_ramp_seconds}s ramp · Турникеты: скорость ×${config.turnstile_speed_multiplier}, частота ×${config.turnstile_interval_multiplier}`;
   $("settingsSummary").textContent += ` · Скорость игрока: ${config.player_speed} · Кулдаун языка: ${config.tongue_cooldown}с, при турникетах ${config.turnstile_tongue_cooldown}с`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent = `IT MENTOR · ${config.mentor_hp} HP на игрока · Лучи: толщина ${config.mentor_beam_thickness} ед., проекция ${config.mentor_beam_warning}с, атака ${config.mentor_beam_duration}с, пауза ${config.mentor_beam_cooldown}с, урон ${config.mentor_beam_damage} · Торпеды: каждые ${config.mentor_torpedo_interval}с, скорость ${config.mentor_torpedo_speed}, урон ${config.mentor_torpedo_damage} · Players ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с · Скорость игрока ${config.player_speed} · Дэш ${config.dash_cost} / ${config.stamina_max}`;
+  if (config.boss_type === "krios") $("settingsSummary").textContent = `@krios2146 · ${config.krios_hp} HP на игрока · Ульты: гитары → волосы → LinkedIn → Герани → меч · Тексты каждые ${config.krios_text_interval}с, скорость ${config.krios_text_speed}, урон ${config.krios_text_damage} · Залп: ${config.krios_ult_count} снарядов каждые ${config.krios_ult_interval}с · Волосы: каждые ${config.krios_hair_interval}с, замах ${config.krios_hair_warning}с, ${config.krios_hair_duration}с, радиус ${config.krios_hair_radius}, урон ${config.krios_hair_damage} · Герани: каждые ${config.krios_drone_interval}с, скорость ${config.krios_drone_speed}, урон ${config.krios_drone_damage} · Бруно: пролёт каждые ${config.krios_bruno_interval}с · Финал ×${config.krios_frenzy_multiplier} · Меч Z ЛИБЕРАЛОВ: урон ${config.krios_sword_damage}, длина ${config.krios_sword_range}, пауза ${config.krios_sword_cooldown}с, замах ${config.krios_sword_warning}с, скорость ×${config.krios_sword_speed}`;
   if (config.boss_type === "zhukov") $("settingsSummary").textContent = `Кирилл Жуков · Препятствий ${config.zhukov_obstacle_count} · ${config.zhukov_hp} HP на игрока · Скорость ${config.zhukov_speed} · Методичка: радиус ${config.zhukov_book_radius}, урон ${config.zhukov_book_damage}, стан ${config.zhukov_stun_duration}с, пауза ${config.zhukov_book_cooldown}с · Состояния по ${config.zhukov_stage_duration}с · Лечение ${config.zhukov_heal_percent}% текущих HP · Вопросы: каждые ${config.zhukov_question_interval}с, скорость ${config.zhukov_question_speed}, урон ${config.zhukov_question_damage}, рикошет ×${config.zhukov_ricochet_multiplier} · Клавиатура: урон ${config.zhukov_keyboard_damage} · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
@@ -1582,8 +1792,40 @@ function updateUi() {
     $("status").textContent = `IT MENTOR · ${phase} ${Math.ceil(beam.timer)}с · WASD · Зажмите ЛКМ: огонь · Shift: дэш`;
   }
   if (state.boss.type === "zhukov") {
-    if (state.phase === "cutscene") $("status").textContent = state.scene === "zhukov_death" ? `I will be back · ${state.settings.boss_type === "waves" ? "Следующая волна" : "Конец боя"} через ${Math.ceil(state.timer)}с` : "Переход состояния · Бой на паузе";
-    else if (state.phase === "playing" && me?.alive && !state.feed) $("status").textContent = `${state.zhukov.state === "preparation" ? "Подготовка к собесу" : "Собес · log.info() / sout"} · ${Math.ceil(state.zhukov.stage_timer)}с · ${me.stunned ? "СТАН" : "WASD · Зажмите ЛКМ: огонь · Shift: дэш"}`;
+    if (state.phase === "cutscene") {
+      $("status").textContent = state.scene === "zhukov_death"
+        ? (state.settings.boss_type === "waves" ? "Следующая волна" : "Конец боя") + " через " + Math.ceil(state.timer) + "с"
+        : state.scene === "zhukov_vu_intro" ? "Выход на ВУ · Бой на паузе" : "Переход состояния · Бой на паузе";
+    } else if (state.phase === "playing" && me?.alive && !state.feed) {
+      const phase = zhukovVu ? "⚡ Молния обезвреживает кокосы" :
+        (state.zhukov.state === "preparation" ? "Подготовка к собесу" : "Собес · log.info() / sout") +
+          " · " + Math.ceil(state.zhukov.stage_timer) + "с";
+      const controls = me.learning ? "Обучение · движение и дэш недоступны" : me.stunned ? "СТАН" : "WASD · Зажмите ЛКМ: огонь · Shift: дэш";
+      $("status").textContent = phase + " · " + controls;
+    }
+  }
+  if (state.boss.type === "krios" && state.krios) {
+    const krios = state.krios;
+    if (state.phase === "cutscene") {
+      $("status").textContent = state.scene.startsWith("krios_")
+        ? `${krios.name} · новая фаза через ${Math.ceil(state.timer)}с`
+        : "Бой на паузе";
+    } else if (state.phase === "playing" && me?.alive && !state.feed) {
+      const ult = krios.ult || {};
+      const names = {guitars: "ГИТАРЫ", hair: "ВОЛОСЫ", linkedin: "LINKEDIN",
+                     drones: "ГЕРАНЬ-4 / SHAHED", sword: "МЕЧ Z ЛИБЕРАЛОВ"};
+      const swordMode = {slash: "удар", sweep: "веер", spin: "вертушка", thrust: "укол"};
+      const mode = ult.kind === "sword" && krios.sword
+        ? ` (${swordMode[krios.sword.mode] || krios.sword.mode})` : "";
+      const ultText = ult.state === "warning" ? `${names[ult.kind] || "УЛЬТА"}: ЗАМАХ ${Math.ceil(ult.timer)}с`
+        : ult.state === "active" ? `${names[ult.kind] || "УЛЬТА"}: АКТИВНО${mode}`
+        : `${names[ult.kind] || "УЛЬТА"} через ${Math.ceil(ult.timer)}с`;
+      const flying = krios.brunos || [];
+      const brunoText = flying.length
+        ? ` · BRUNO ×${flying.length}${flying.some(b => b.laser.active) ? " ЛАЗЕРЫ" : ""}`
+        : "";
+      $("status").textContent = `@krios2146 · ${krios.name} · ${ultText}${brunoText} · WASD · Зажмите ЛКМ: огонь · Shift: дэш`;
+    }
   }
 }
 
@@ -1780,13 +2022,70 @@ function zhukovLines(boss, blush) {
   }
   return art;
 }
+function drawZhukovReceipt(boss, progress) {
+  if (progress < .84) zhukovLines(boss, false).forEach((line, row) => put(line, boss.x, boss.y + row, "#94a3b8"));
+  for (let i = 0; i < 40; i++) {
+    const fall = (progress * (1.7 + (i % 4) * .25) + i * .137) % 1;
+    const x = Math.max(1, Math.min(W - 2, boss.x - 5 + (i * 13 % 35) + fall * (i % 2 ? 3 : -3)));
+    put("$", x, fall * Math.min(H - 1, boss.y + 25), i % 3 ? "#4ade80" : "#bbf7d0");
+  }
+  const rows = [
+    "+-----------------------------+",
+    "|             ЧЕК             |",
+    "|-----------------------------|",
+    "| Стеклопакеты       $4 800   |",
+    "| Машины            $68 000   |",
+    "| Квартиры         $320 000   |",
+    "|-----------------------------|",
+    "| ИТОГО            $392 800   |",
+    "|       Спасибо, мам <3       |",
+    "+-----------------------------+",
+  ];
+  const width = rows[0].length;
+  const x = boss.x + 30 + width < W ? boss.x + 30 : Math.max(0, boss.x - width - 6);
+  const endY = Math.max(11, Math.min(H - rows.length - 2, boss.y + 4));
+  const fall = 1 - (1 - Math.min(1, progress / .28)) ** 2;
+  const y = -rows.length + (endY + rows.length) * fall;
+  ctx.fillStyle = "#081911";
+  ctx.fillRect(x * cw, y * ch, width * cw, rows.length * ch);
+  rows.forEach((line, row) => put(line, x, y + row, row === 8 ? "#86efac" : "#e5e7eb"));
+}
+function drawCoconutRing(x, y, radius, color) {
+  for (let i = 0; i < 32; i++) {
+    const angle = i * Math.PI / 16;
+    put("·", x + Math.cos(angle) * radius, y + Math.sin(angle) * radius / 2, color);
+  }
+}
+function drawZhukovCoconuts(zhukov) {
+  for (const {cells, x, y, crack, radius} of zhukov.coconuts || []) {
+    if (crack !== null) drawCoconutRing(x, y, radius, crack > .7 ? "#e7ad63" : "#816843");
+    for (const [col, row, glyph] of cells) put(glyph, col, row, crack > .7 ? "#fde68a" : "#e0a16b");
+  }
+  const styles = {
+    ban: ["бан LinkedIn", "#f87171", "*"],
+    mock: ["Мок-собеседование", "#c4b5fd", "+"],
+    heal: ["Мотивация от Саида", "#86efac", "+"],
+    lightning: ["⚡", "#7dd3fc", "*"],
+  };
+  for (const {x, y, kind, radius, progress} of zhukov.coconut_effects || []) {
+    const [label, color, glyph] = styles[kind];
+    if (radius) drawCoconutRing(x, y, radius, color);
+    const distance = (radius || 8) * (kind === "mock" ? 1 - progress : progress);
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      put(glyph, x + Math.cos(angle) * distance, y + Math.sin(angle) * distance / 2, color);
+    }
+    put(label, Math.max(0, Math.min(W - label.length, x - label.length / 2)), y < 13 ? y + 3 : y - 3, color);
+  }
+}
 function drawZhukov(boss, zhukov, scene, color) {
   for (const obstacle of zhukov.obstacles || []) {
     const inner = obstacle.w - 2;
     const label = obstacle.label.padStart(Math.floor((inner + obstacle.label.length) / 2)).padEnd(inner);
     const rows = obstacle.style
-      ? ["+" + "=".repeat(inner) + "+", "|" + ".".repeat(inner) + "|", "|" + label + "|", "|" + "[ ]".padEnd(inner) + "|", "+" + "=".repeat(inner) + "+"]
+      ? ["+" + "=".repeat(inner) + "+", "|" + "[] [] [] [] []".padEnd(inner) + "|", "|" + " [ ]   [ ]   [ ]".padEnd(inner) + "|", "|" + "[] []  ___  []".padEnd(inner) + "|", "+" + "======|___|======" + "+"]
       : ["+" + "-".repeat(inner) + "+", "|" + " ".repeat(inner) + "|", "|" + label + "|", "|" + " ".repeat(inner) + "|", "+" + "-".repeat(inner) + "+"];
+    if (obstacle.style) put(obstacle.label, obstacle.x + (obstacle.w - obstacle.label.length) / 2, Math.max(0, obstacle.y - 1), "#fcd58c");
     rows.forEach((line, row) => put(line, obstacle.x, obstacle.y + row, "#b89b72"));
   }
   zhukov.questions.forEach(question => {
@@ -1794,10 +2093,16 @@ function drawZhukov(boss, zhukov, scene, color) {
     question.cells.forEach(([x, y, glyph]) => put(glyph, x, y, tint));
   });
   zhukov.keyboards.forEach(cells => cells.forEach(([x, y, glyph]) => put(glyph, x, y, "#fb923c")));
-  if (scene === "zhukov_death" || boss.hp === 0) {
+  if (scene === "zhukov_vu_intro") {
     ZHUKOV.terminator.forEach((line, row) => put(line, boss.x + 1, boss.y + 3 + row, "#f87171"));
     return;
   }
+  if (scene === "zhukov_death") {
+    drawZhukovReceipt(boss, zhukov.scene_progress);
+    return;
+  }
+  if (boss.hp === 0) return;
+  if (zhukov.boost_remaining > 0) put("* УСКОРЕНИЕ *", boss.x + 4, Math.max(0, boss.y - 1), "#fb923c");
   zhukovLines(boss, zhukov.blush).forEach((line, row) => put(line, boss.x, boss.y + row, zhukov.blush ? "#fda4af" : color));
   zhukov.book.forEach(([x, y, glyph]) => put(glyph, x, y, zhukov.book_warning ? "#fde047" : "#eab676"));
   if (scene === "zhukov_drink") {
@@ -1811,6 +2116,216 @@ function drawZhukov(boss, zhukov, scene, color) {
     keyboard[2] = `| ${zhukov.typing.padEnd(15)}_ |`;
     keyboard.forEach((line, row) => put(line, boss.x + 2, boss.y + 16 + row, "#7dd3fc"));
     put(zhukov.typing === "sout" ? " \\_o_/_ " : " /_o_o_\\ ", boss.x + 7, boss.y + 15, "#e7e2d8");
+  }
+  drawZhukovCoconuts(zhukov);
+}
+function drawKriosGeorgianFlag() {
+  ctx.save();
+  ctx.globalAlpha = .6;
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillRect(10 * cw, 4 * ch, 16 * cw, 8 * ch);
+  ctx.fillStyle = "#dc2626";
+  ctx.fillRect(17 * cw, 4 * ch, 2 * cw, 8 * ch);
+  ctx.fillRect(10 * cw, 7 * ch, 16 * cw, 2 * ch);
+  for (const [cx, cy] of [[13.5, 5.5], [21.5, 5.5], [13.5, 10.5], [21.5, 10.5]]) {
+    ctx.fillRect((cx - .5) * cw, (cy - 1) * ch, cw, 2 * ch);
+    ctx.fillRect((cx - 1) * cw, (cy - .5) * ch, 2 * cw, ch);
+  }
+  ctx.restore();
+  put("საქართველო", 12, 13, "#fda4af");
+}
+function drawKriosLinkedInBackground() {
+  ctx.save();
+  ctx.globalAlpha = .22;
+  ctx.fillStyle = "#0a66c2";
+  ctx.fillRect(10 * cw, 4 * ch, 18 * cw, 8 * ch);
+  ctx.globalAlpha = .55;
+  ctx.fillStyle = "#e0f2fe";
+  ctx.font = `bold ${Math.min(cw * 7, ch * 3.2)}px "Segoe UI", sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("in", 22 * cw, 8 * ch);
+  ctx.restore();
+  put("LinkedIn", 18, 13, "#7dd3fc");
+}
+function drawKriosFlyingSigns(phase, now) {
+  const signs = phase === 3
+    ? ["in: 500+", "LinkedIn", "Открыт к предложению", "in: подписка"]
+    : ["ДУБАЙ", "ГЕРАНЬ-4", "SHAHED", "توصيل مجاني"];
+  ctx.save();
+  ctx.globalAlpha = .3;
+  for (let i = 0; i < signs.length; i++) {
+    const span = 300;
+    const x = ((i * 86 - now / 60) % span + span) % span - 35;
+    const y = 4 + (i % 3) * 17;
+    ctx.fillStyle = phase === 3 ? "#0a66c2" : "#b45309";
+    ctx.fillRect(x * cw, y * ch, (signs[i].length + 4) * cw, 3 * ch);
+  }
+  ctx.restore();
+  for (let i = 0; i < signs.length; i++) {
+    const span = 300;
+    const x = ((i * 86 - now / 60) % span + span) % span - 35;
+    const y = 4 + (i % 3) * 17;
+    put(`[ ${signs[i]} ]`, x, y + 1, phase === 3 ? "#7dd3fc" : "#fde68a");
+  }
+}
+function drawKriosDubaiSkyline(now) {
+  ctx.save();
+  ctx.globalAlpha = .25;
+  ctx.fillStyle = "#facc15";
+  for (let i = 0; i < 5; i++) {
+    const x = ((i * 47 - now / 120) % 230 + 230) % 230 - 20;
+    const height = 8 + (i % 3) * 5;
+    ctx.fillRect(x * cw, (H - height) * ch, 3 * cw, height * ch);
+  }
+  ctx.restore();
+}
+function drawKriosPhaseFiveBackground(now) {
+  ctx.save();
+  ctx.globalAlpha = .35;
+  ctx.fillStyle = "#7f1d1d";
+  for (let i = 0; i < 6; i++) {
+    const x = ((i * 39 - now / 110) % 230 + 230) % 230 - 10;
+    const y = 6 + (i % 4) * 13;
+    ctx.fillRect(x * cw, y * ch, 2 * cw, 2 * ch);
+  }
+  ctx.restore();
+  for (let i = 0; i < 5; i++) {
+    const x = ((i * 61 - now / 90) % W + W) % W;
+    const y = 8 + (i * 11) % (H - 12);
+    put("Z", x, y, "#7f1d1d");
+  }
+}
+function drawKriosBackdrop(krios, boss, now) {
+  const phase = krios.phase;
+  if (phase === 1) {
+    put(".----------------.", 12, 6, "#fbbf24");
+    put("|   КРАСНОЯРСК   |", 12, 7, "#fde68a");
+    put("|     -20°C      |", 12, 8, "#fde68a");
+    put("'----------------'", 12, 9, "#fbbf24");
+    put("       |      |", 12, 10, "#fbbf24");
+    put("       |______|", 12, 11, "#fbbf24");
+  } else if (phase === 2) {
+    drawKriosGeorgianFlag();
+    for (let row = 0; row < 7; row++) {
+      put(row % 2 ? "||||||||||||" : "\\\\\\\\\\\\\\\\\\\\\\\\", boss.x - 15, boss.y + 1 + row, "#b91c1c");
+    }
+    put("[ковёр]", boss.x - 15, boss.y + 8, "#fca5a5");
+    put("(вино)", boss.x - 12, boss.y + 17, "#f9a8d4");
+    put("[хачапури]", boss.x + 18, boss.y + 17, "#fbbf24");
+  } else if (phase === 3) {
+    drawKriosLinkedInBackground();
+    drawKriosFlyingSigns(3, now);
+    put(".------------------.", boss.x + 15, boss.y + 1, "#22d3ee");
+    put("| ~/go/project      |", boss.x + 15, boss.y + 2, "#67e8f9");
+    put("| 1 package main    |", boss.x + 15, boss.y + 3, "#67e8f9");
+    put("| 2 func main() {   |", boss.x + 15, boss.y + 4, "#67e8f9");
+    put("| :wq               |", boss.x + 15, boss.y + 5, "#67e8f9");
+    put("|___________________|", boss.x + 15, boss.y + 6, "#22d3ee");
+    put("[keyboard]", boss.x + 10, boss.y + 17, "#7dd3fc");
+  } else if (phase === 4) {
+    put("[ДУБАЙ-ШОП]", boss.x - 8, boss.y + 1, "#facc15");
+    put("[корзина]", boss.x - 10, boss.y + 17, "#facc15");
+    put("[пакеты]", boss.x + 13, boss.y + 17, "#fde68a");
+    drawKriosDubaiSkyline(now);
+    drawKriosFlyingSigns(4, now);
+  } else if (phase === 5) {
+    drawKriosPhaseFiveBackground(now);
+  }
+}
+function drawKriosHair(boss) {
+  ctx.save();
+  ctx.shadowColor = KRIOS_HAIR_SHADOW;
+  ctx.shadowBlur = Math.max(3, cw * .55);
+  KRIOS_HAIR.forEach((line, row) => put(line, boss.x, boss.y + row, KRIOS_HAIR_COLOR));
+  ctx.restore();
+  KRIOS_HAIR.forEach((line, row) => {
+    if (row % 3 === 1) put(line.replace(/[^~]/g, " "), boss.x, boss.y + row, KRIOS_HAIR_LIGHT);
+  });
+}
+function drawKriosChocolate(boss) {
+  put(" @@@@ ", boss.x + 10, boss.y + 4, KRIOS_CHOCOLATE);
+  put("@@@@@@", boss.x + 9, boss.y + 5, KRIOS_CHOCOLATE_LIGHT);
+  put("  @@@  ", boss.x + 10, boss.y + 6, KRIOS_CHOCOLATE);
+}
+function drawKriosText(text) {
+  const colors = {advice: "#4ade80", quote: "#fde047", price: "#fbbf24",
+                  georgian: "#facc15", vim: "#fb923c", go: "#22d3ee",
+                  arabic: "#facc15", linkedin: "#0a66c2"};
+  const color = colors[text.kind] || "#e7e2d8";
+  if (text.kind === "arabic") {
+    ctx.save();
+    ctx.font = `${Math.min(cw * 1.25, ch * .9)}px "Noto Naskh Arabic", "Segoe UI", "Sylfaen", serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(text.text, text.x * cw, (text.y + .5) * ch);
+    ctx.restore();
+    return;
+  }
+  for (const [x, y, glyph] of text.cells || []) put(glyph, x, y, color);
+}
+function drawKriosSword(sword, boss) {
+  if (!sword || sword.state === "idle") return;
+  const color = sword.state === "warning" ? "#94a3b8" : "#f87171";
+  for (const [x, y, glyph] of sword.cells || []) put(glyph, x, y, color);
+  const cells = sword.cells || [];
+  if (cells.length) {
+    const labelX = Math.max(0, Math.min(W - KRIOS_SWORD_LABEL.length,
+                                       boss.x + (boss.w - KRIOS_SWORD_LABEL.length) / 2));
+    put(KRIOS_SWORD_LABEL, labelX, Math.min(H - 1, boss.y + boss.h + 1), "#fca5a5");
+  }
+}
+function drawKriosSnow(now) {
+  for (let i = 0; i < 54; i++) {
+    const x = (i * 41 + now / 190) % W;
+    const y = (i * 29 + now / 130) % H;
+    put(i % 7 ? "." : "*", x, y, "#bae6fd");
+  }
+}
+function drawKrios(krios, state, color, now) {
+  const boss = state.boss;
+  if (krios.phase === 1) drawKriosSnow(now);
+  drawKriosBackdrop(krios, boss, now);
+  const jump = krios.jumping ? -Math.sin((krios.jump_progress || 0) * Math.PI) * 2 : 0;
+  const visualBoss = {...boss, y: boss.y + jump};
+  const body = KRIOS_BODIES[Math.max(0, Math.min(4, (krios.phase || 1) - 1))] || KRIOS_BODY;
+  const blinking = Math.floor(now / 1100) % 7 === 0;
+  const lines = blinking ? body.map(line => line.replace("(o)(o)", "(-)(-)")) : body;
+  drawKriosHair(visualBoss);
+  lines.forEach((line, row) => put(line, visualBoss.x, visualBoss.y + row,
+    krios.phase === 4 ? "#f5f5f4" : color));
+  if (krios.chocolate) drawKriosChocolate(visualBoss);
+  const hair = krios.hair || {};
+  if (hair.cells?.length) {
+    ctx.save();
+    ctx.shadowColor = KRIOS_HAIR_SHADOW;
+    ctx.shadowBlur = Math.max(2, cw * .35);
+    const hairColor = hair.state === "warning" ? "#9a3412" : KRIOS_HAIR_LIGHT;
+    for (const [x, y, glyph] of hair.cells) put(glyph, x, y, hairColor);
+    ctx.restore();
+  }
+  for (const text of krios.texts || []) drawKriosText(text);
+  for (const guitar of krios.guitars || []) {
+    for (const [x, y, glyph] of guitar.cells) put(glyph, x, y, "#b45309");
+  }
+  for (const drone of krios.drones || []) {
+    for (const [x, y, glyph] of drone.cells) put(glyph, x, y, "#f97316");
+    if (drone.cells?.length) {
+      const label = drone.kind === "shahed" ? "SHAHED" : "Герань-4";
+      const left = Math.min(...drone.cells.map(cell => cell[0]));
+      const top = Math.min(...drone.cells.map(cell => cell[1]));
+      put(label, Math.max(0, Math.min(W - label.length, left)), Math.max(0, top - 2), "#fdba74");
+    }
+  }
+  drawKriosSword(krios.sword, boss);
+  for (const bruno of krios.brunos || []) {
+    const ghost = {active: true, x: bruno.x, y: bruno.y, hp: 1, laser: bruno.laser,
+                   hit: false, frozen: false, burning: false};
+    drawBrunoLasers(ghost);
+    drawBruno(ghost);
+  }
+  if (state.bruno?.active && state.bruno.flyby) {
+    drawBrunoLasers(state.bruno);
+    drawBruno(state.bruno);
   }
 }
 // Register one renderer for a new encounter; wave flow and menu need no changes.
@@ -1829,6 +2344,7 @@ const BOSS_RENDERERS = {
     drawMentor(state.boss, color);
     drawMentorHazards(state.mentor, now);
   },
+  krios: (state, color, now) => drawKrios(state.krios, state, color, now),
   zhukov: (state, color) => drawZhukov(state.boss, state.zhukov, state.scene, color),
 };
 
@@ -1979,7 +2495,7 @@ function frame(now) {
     !state.players.find(p => p.id === myId)?.alive || state.players.find(p => p.id === myId)?.stunned || !aim ||
     (!state.players.find(p => p.id === myId)?.effects?.some(effect => ["eye_laser", "lightning", "cryo"].includes(effect.id)) && now < nextAttackAt);
   const me = state.players.find(p => p.id === myId);
-  $("dashBtn").disabled = state.phase !== "playing" || !me?.alive || me.stunned ||
+  $("dashBtn").disabled = state.phase !== "playing" || !me?.alive || me.stunned || me.learning ||
     me.dashing || me.stamina < (me.dash_cost ?? state.settings.dash_cost);
   ctx.clearRect(0, 0, W * cw, H * ch);
   ctx.font = `${Math.min(cw / .6, ch)}px ${getComputedStyle(document.body).getPropertyValue("--mono")}`;
@@ -2001,9 +2517,10 @@ function frame(now) {
   for (const player of state.players.filter(p => p.alive)) drawHealingCloud(player);
   if (state.lightning_arcs?.length) drawLightning(state.lightning_arcs.map(arc => [arc.start, arc.end]));
 
-  // The server resolves the solid interview boss; render its authoritative position.
-  const solidZhukov = state.boss.type === "zhukov" && (state.zhukov?.state === "interview" || state.zhukov?.obstacles?.length);
-  if (me?.alive && !me.stunned && state.phase === "playing" && !solidZhukov) {
+  // Solid obstacles and coconut pulls require the server's position.
+  const serverZhukovPosition = state.boss.type === "zhukov" &&
+    (state.zhukov?.state === "interview" || state.zhukov?.state === "vu" || state.zhukov?.obstacles?.length);
+  if (me?.alive && !me.stunned && !me.learning && state.phase === "playing" && !serverZhukovPosition) {
     if (!predicted) predicted = { x: me.x, y: me.y };
     predicted = predictMovement(predicted, me, sentDx, sentDy, dt, Math.max(0, (now - stateReceivedAt) / 1000 - dt), me.player_speed ?? state.settings.player_speed);
     const pull = Math.min(1, dt * 10);
@@ -2029,6 +2546,7 @@ function frame(now) {
     const heartsCol = Math.max(0, Math.min(W - hearts.length, col + 3 - Math.floor(hearts.length / 2)));
     put(hearts, heartsCol, tagRow + 1, "#f87171");
     if (p.stunned) put("* СТАН *", Math.max(0, col - 1), Math.max(0, tagRow - 1), "#fde047");
+    if (p.learning) put("Обучение", Math.max(0, col - 1), Math.max(0, tagRow - (p.stunned ? 2 : 1)), "#fbbf24");
     if (p.effects?.length) {
       const label = p.effects.map(effect => `${effect.icon}${Math.ceil(effect.remaining)}с`).join(" ");
       drawEffectLabel(label, Math.max(8, Math.min(W - 8, col + 3)), row + FLY_H + 1);

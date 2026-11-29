@@ -134,6 +134,36 @@ def test_forsazh_and_dash_cannot_cross_zhukov_obstacles():
     assert p.x == 40 - g.FLY_W
 
 
+def test_learning_blocks_movement_and_dash_without_disabling_class_speed_or_fire():
+    game, p = fighting("ace", "zhukov")
+    game.zhukov_obstacles = [{"x": 40, "y": 25, "w": 19, "h": 5,
+                               "label": "Skillbox", "style": 1}]
+    p.x, p.y = 33, 25
+    game._teach_fly(p, 0, game.elapsed)
+    assert game.use_skill(p.id, "q")
+    assert game._class_speed(p) == pytest.approx(38 * 1.6)
+    p.stamina = 25
+    game.set_input(p.id, -1, 0)
+    game._move_flies(.1)
+    assert p.x == 33 and not game.dash(p.id)
+    assert game.attack(p.id, 180, 27)
+    game.elapsed = p.learning_until
+    assert game.dash(p.id) and p.stamina == 0
+    game._eliminate(p, "out")
+    assert p.learning_until == 0 and p.learning_building is None and not p.skills.q_until
+
+
+def test_moving_obstacle_intercepts_ace_shot_without_extending_overload():
+    game, p = fighting("ace", "zhukov")
+    assert game.use_skill(p.id, "e")
+    game.zhukov_obstacles = [{"x": 40, "y": 35, "w": 19, "h": 5,
+                               "label": "Skillbox", "style": 0}]
+    game.balls = [g.Ball(50, 27, 0, 0, 0, p.id, "normal", 1, True)]
+    hp, overload_until = game.boss_hp, p.skills.e_until
+    game._move_balls(.1, previous_obstacles=[(40, 15)])
+    assert not game.balls and game.boss_hp == hp and p.skills.e_until == overload_until
+
+
 def test_umbrella_blocks_bruno_before_consuming_class_protection():
     game, p = fighting("armored")
     game.bruno_active = game.bruno_laser_firing = True

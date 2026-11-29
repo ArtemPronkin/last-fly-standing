@@ -1,0 +1,64 @@
+What is the equals/hashCode contract?
+What is a hash collision?
+What if you override equals without hashCode?
+What reference types exist in Java?
+What makes a class immutable?
+What is the main idea behind Java?
+How does Java achieve platform independence?
+What are the pros and cons of Java?
+What are the JVM, JRE, JDK, and JIT?
+What is bytecode?
+What is a garbage collector (GC)?
+When would you choose a different GC?
+How does garbage collection work?
+What kinds of garbage collectors do you know?
+What are the stack and heap in Java?
+How do Survivor spaces work?
+What data types does Java have?
+What is a wrapper class?
+What are autoboxing and unboxing?
+How does Java's String class work?
+What is the string pool?
+What does String.intern() do?
+Why avoid concatenating strings in a loop?
+How do String, StringBuffer, and StringBuilder differ?
+Does Java pass arguments by value or by reference?
+What is an enum?
+What is a constructor?
+Why use a private constructor?
+What kinds of constructors are there?
+What access modifiers can classes and members use?
+What does static mean?
+Can you override a static method?
+Can instance methods overload static methods?
+Which classes can be declared static?
+Can overrides narrow access or return types?
+How can a throws clause change in an override?
+What is final used for?
+What is an abstract class?
+Can an abstract class have no abstract methods?
+Why do abstract classes have constructors?
+What is an interface?
+Which modifiers can interface members use?
+Can an interface extend multiple interfaces?
+What are marker interfaces for?
+How does an interface differ from an abstract class?
+What is the order of initialization and constructor calls?
+What are initialization blocks used for?
+What methods does Object define?
+What is serialization used for?
+How do Java versions differ?
+Can an abstract class be final?
+What is the Integer cache?
+What kinds of class loaders exist?
+What are Java records used for?
+What is an anonymous class?
+What does the JIT compiler do?
+How does JVM warm-up work?
+How do break and continue differ in a loop?
+What are annotations used for?
+How do you create a custom annotation?
+Where are annotations used in practice?
+How do overriding and overloading differ?
+What does ClassLoader do in Java?
+How do equals and == differ?

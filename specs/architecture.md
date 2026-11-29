@@ -55,6 +55,7 @@ Canvas рисует ASCII, браузер предсказывает тольк�
 | `GET /api/rooms/{code}` | Код и число записей игроков; 404 при отсутствии |
 | `GET /healthz` | `{"ok":true,"rooms":0}` с актуальным количеством комнат |
 | `GET /api/music` | `tracks`: каталог аудио с `name`, `url`, `duration` в секундах, MIME `type` |
+| `GET /api/krios-presets` | 10 пресетов сложности `@krios2146` с `id`, `name`, `settings` |
 | `GET`, `HEAD /audio/{name}` | Файл из `music/` с поддержкой диапазонов через FileResponse |
 
 Код комнаты — 6 символов из `CODE_ALPHABET`, регистр нормализуется сервером.
@@ -129,13 +130,16 @@ Canvas рисует ASCII, браузер предсказывает тольк�
 | `turnstiles_active`, `final_phase` | Флаги стадий; `final_phase` ставится уже при начале поглощения |
 | `boss` | ХП и `max_hp` волны с учётом числа игроков в её начале, координаты, шаг, `writing`, `absorbing`, координаты рта |
 | `boss.type`, `boss.name`, `boss.w`, `boss.h` | ID и название фактического сценария из каталога и размеры его коллизии. В `waves` настройки содержат режим, а `boss.type` — текущего босса; меню результата сохраняет завершённую арену |
-| `zhukov` | `state`: `preparation`/`interview`, `stage_timer`, `blush`, `typing`, `scene_progress`, `book_warning`, видимые ячейки `book`, массивы `questions` и `keyboards` |
+| `zhukov` | `state`: `preparation`/`interview`/`vu`, `stage_timer` (0 в `vu`), `blush`, `typing`, `scene_progress`, `book_warning`, видимые ячейки `book`, массивы `questions` и `keyboards` |
 | `zhukov.questions` | Для каждого вопроса — `cells` `[x, y, glyph]`, случайный `hue` 0–359, флаг `reflected`; коллизия использует те же ячейки |
+| `zhukov.coconuts` | Кокосы `{cells, x, y, crack, radius}`. `crack` равно `null` в полёте, после остановки растёт от 0 до 1 |
+| `zhukov.coconut_effects` | Визуальные эффекты `{x, y, radius, kind, progress}`. `kind`: `ban`/`mock`/`heal`/`lightning`. Сервер применяет результат до публикации эффекта |
 | `players[].stunned`, `stun_remaining` | Серверный стан и оставшееся время, с; запрещены движение, стрельба и дэш, клиент отключает предсказание |
 | `mentor.beam` | `state`: `idle`/`cooldown`/`warning`/`active`, `axis`: `horizontal`/`vertical`, `timer`, `thickness` в экранных единицах, три `positions` в координатах арены |
 | `mentor.torpedoes` | Массив торпед, каждая — видимые непустые ячейки `[x, y, glyph]` повёрнутого четырёхстрочного ASCII-спрайта; сервер использует эти же ячейки для попаданий, выбранная цель не передаётся |
 | `mentor.money` | `active`, `radius`, `rate`, `center` и `particles` `{x, y, progress}` для полёта 💸 к ментору; каждый импульс уже снял 0,5 ХП на сервере |
-| `bruno` | Активность, ХП и `max_hp` волны с учётом числа игроков в её начале, координаты, параметры и состояние `laser` |
+| `krios` | `phase` 1–5, `phases`, `name`, `chocolate`, `frenzy`, `jumping`/`jump_progress`, `ult` с типом/состоянием, `hair` с клетками волос, `texts`, `guitars`, `drones` с `kind`, `brunos` с лазерами, `sword` с режимом и клетками. Геометрия и урон серверные; тела боссов проходимы |
+| `bruno` | Активность, флаг `flyby` для пролётов в финале `@krios2146`, ХП и `max_hp` волны с учётом числа игроков в её начале, координаты, параметры и состояние `laser` |
 | `players` | ID, ник, цвет, позиции, жизнь, подключение, ХП, стамина и параметры дэша |
 | `classes` | Каталог `{id, name, symbol, role, skills}`; навыки содержат описание, клавишу, символ, кулдаун и длительность |
 | `players[].class_id`, `skills` | Собственный класс и серверные состояния пассивки, Q/E, хитина, командной защиты, выводка и зарядов; точная схема и числа в [classes.md](classes.md) |
@@ -159,10 +163,10 @@ Canvas рисует ASCII, браузер предсказывает тольк�
 | `music` | `playing`, `position` в секундах от начала попытки, случайный `seed` попытки |
 | `message`, `feed`, `face` | Реплика катсцены, временное событие и выражение лица |
 
-Каталог Java Core находится в `multiplayer/java-core-questions.txt` и загружается
-модулем `zhukov.py` как текстовые данные. Оба файла включаются в Docker-образ.
-Катсцены Жукова: `zhukov_drink`, `zhukov_return`, `zhukov_death`; последняя
-продолжается 3 с даже при отключении участников и завершает волну однократно
+Каталоги Java Core `java-core-questions.txt` и `java-core-questions-en.txt`
+загружаются модулем `zhukov.py` как текстовые данные и входят в Docker-образ.
+Катсцены Жукова: `zhukov_drink`, `zhukov_return`, `zhukov_vu_intro` (3 с) и `zhukov_death`.
+Последняя продолжается 5 с даже при отключении участников и завершает волну однократно
 (в тренировке — победа). Если подключений нет, следующая волна не запускается.
 
 ## Звук и эксплуатационные ограничения
