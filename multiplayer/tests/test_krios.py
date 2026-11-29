@@ -224,20 +224,41 @@ def test_lightning_destroys_texts_before_damage():
     assert not game.krios_texts and player.hp == 10
 
 
-def test_phase_one_ult_swings_a_guitar_like_a_sword():
+def test_phase_one_ult_winds_up_blinks_and_lunges():
     game, (player,) = fighting(krios_text_damage=1, player_hp=10)
     game.krios_phase = 1
     game.krios_ult_timer = 0
-    player.x = game.man_x + g.KRIOS_W - 8
+    start = (game.man_x, game.man_y)
+    player.x = game.man_x + g.KRIOS_W + 40
     player.y = game.man_y + 8
     game._prepare_krios_attacks()
     assert game.krios_guitar_state == "warning"
-    assert game.snapshot()["krios"]["guitar"]["cells"]
-    game.tick(.46)
+    snap = game.snapshot()["krios"]["guitar"]
+    assert snap["cells"] and snap["blink"] >= 0
+    ult = game.snapshot()["krios"]["ult"]
+    assert ult["state"] == "warning" and ult["timer"] > 0
+    game.tick(.3)
+    assert (game.man_x, game.man_y) == start
+    game.tick(.31)
+    assert game.krios_guitar_state == "active"
+    game.tick(.1)
+    assert game.man_x > start[0]
+    assert game.snapshot()["krios"]["ult"]["kind"] == "guitar"
+
+
+def test_phase_one_guitar_swing_hits_each_player_once():
+    game, (player,) = fighting(krios_text_damage=1, player_hp=10)
+    game.krios_phase = 1
+    game.krios_ult_timer = 0
+    player.x = game.man_x + g.KRIOS_W - 6
+    player.y = game.man_y + 8
+    game._prepare_krios_attacks()
+    game.tick(.62)
     assert game.krios_guitar_state == "active"
     game.tick(.05)
-    assert player.hp < 10
-    assert game.snapshot()["krios"]["ult"]["kind"] == "guitar"
+    assert player.hp == 9
+    game.tick(.1)
+    assert player.hp == 9
 
 
 def test_phase_two_ult_spins_hair_and_other_phases_do_not():

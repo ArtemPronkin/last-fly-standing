@@ -822,6 +822,7 @@ const KRIOS_GUITAR = String.raw`     _____
        |
        |`.split("\n");
 const KRIOS_SWORD_LABEL = "Z ЛИБЕРАЛОВ";
+const KRIOS_GUITAR_BLINK = ["#f87171", "#fbbf24", "#34d399", "#60a5fa"];
 const KRIOS_HAIR_COLOR = "#f97316";
 const KRIOS_HAIR_LIGHT = "#fdba74";
 const KRIOS_HAIR_SHADOW = "#7c2d12";
@@ -2290,9 +2291,13 @@ function drawKrios(krios, state, color, now) {
   const body = KRIOS_BODIES[Math.max(0, Math.min(4, (krios.phase || 1) - 1))] || KRIOS_BODY;
   const blinking = Math.floor(now / 1100) % 7 === 0;
   const lines = blinking ? body.map(line => line.replace("(o)(o)", "(-)(-)")) : body;
+  const guitar = krios.guitar || {};
+  const guitarWarning = guitar.state === "warning";
+  const guitarBlink = guitarWarning
+    ? KRIOS_GUITAR_BLINK[(guitar.blink ?? 0) % KRIOS_GUITAR_BLINK.length] : null;
   drawKriosHair(visualBoss);
   lines.forEach((line, row) => put(line, visualBoss.x, visualBoss.y + row,
-    krios.phase === 4 ? "#f5f5f4" : color));
+    krios.phase === 4 ? "#f5f5f4" : (guitarBlink || color)));
   if (krios.chocolate) drawKriosChocolate(visualBoss);
   const hair = krios.hair || {};
   if (hair.cells?.length) {
@@ -2324,8 +2329,16 @@ function drawKrios(krios, state, color, now) {
           explosion.y + Math.sin(angle) * radius / 2, "#fbbf24");
     }
   }
-  if (krios.guitar?.cells?.length) {
-    for (const [x, y, glyph] of krios.guitar.cells) put(glyph, x, y, "#b45309");
+  if (guitar.cells?.length) {
+    ctx.save();
+    if (guitarWarning) {
+      ctx.shadowColor = guitarBlink;
+      ctx.shadowBlur = Math.max(2, cw * .5);
+    }
+    for (const [x, y, glyph] of guitar.cells) {
+      put(glyph, x, y, guitarBlink || "#b45309");
+    }
+    ctx.restore();
   }
   drawKriosSword(krios.sword, boss);
   for (const bruno of krios.brunos || []) {
