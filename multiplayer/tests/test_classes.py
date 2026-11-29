@@ -96,13 +96,13 @@ def test_cursor_on_own_fly_does_not_prevent_skill_cast(class_id):
     assert p.skills.facing == (1, 0)
 
 
-@pytest.mark.parametrize("class_id,damage", [("ace", 1), ("queen", 8)])
+@pytest.mark.parametrize("class_id,damage", [("ace", 1), ("queen", 6)])
 def test_class_projectiles_respect_obstacles_and_only_boss_hits_extend_overload(class_id, damage):
     game, p = fighting(class_id, "zhukov")
     game.man_x, game.man_y = 100, 20
     p.x, p.y = 10, 26
     game.zhukov_obstacles = [{"x": 40, "y": 20, "w": 19, "h": 20, "label": "Skillbox", "style": 0}]
-    p.skills.brood = 7
+    p.skills.brood = 5
     game.use_skill(p.id, "e" if class_id == "ace" else "q", 180, 28)
     before = game.boss_hp
     game.attack(p.id, 180, 28)
@@ -198,37 +198,85 @@ def test_overload_hit_extension_cap_and_no_extension_against_writing_timur():
     assert game._class_attack_cooldown(p) == .5
 
 
-def test_near_miss_requires_leaving_and_cannot_farm_same_hazard():
+def test_attack_run_starts_after_dash_and_expires_at_exact_boundary():
     game, p = fighting()
-    arrow = g.Arrow(51, 42, speed=0, dx=1, dy=0)
-    game.arrows = [arrow]
-    game.tick(.1)
+    assert game.dash(p.id)
+    game.tick(.49)
+    assert p.skills.haste_until == 0 and game._class_attack_cooldown(p) == .5
+    game.tick(.01)
+    assert not p.dash_remaining
+    assert p.skills.haste_until == pytest.approx(2.5)
+    assert game._class_attack_cooldown(p) == pytest.approx(.5 / 1.4)
+    assert game.attack(p.id, 180, 20)
+    assert p.next_attack_at == pytest.approx(game.elapsed + .5 / 1.4)
+    game.tick(1.999)
+    assert game._class_attack_cooldown(p) == pytest.approx(.5 / 1.4)
+    game.tick(.001)
+    assert game._class_attack_cooldown(p) == .5
+    assert game._class_snapshot(p)["haste_remaining"] == 0
+
+
+def test_attack_run_refreshes_without_stacking_and_overload_takes_priority():
+    game, p = fighting()
+    game.dash(p.id)
+    game.tick(.5)
+    first = p.skills.haste_until
+    game.dash(p.id)
+    game.tick(.5)
+    assert p.skills.haste_until == pytest.approx(first + .5)
+    assert game._class_attack_cooldown(p) == pytest.approx(.5 / 1.4)
+    game.use_skill(p.id, "e")
+    assert game._class_attack_cooldown(p) == pytest.approx(.5 / 3)
+    p.skills.e_until = game.elapsed + .5
+    game.tick(.5)
+    assert game._class_attack_cooldown(p) == pytest.approx(.5 / 1.4)
+
+
+def test_attack_run_freezes_in_cutscene_and_resets_on_new_wave():
+    game, p = fighting()
+    game.dash(p.id)
+    game.tick(.5)
+    game._begin_scene("bruno_intro")
+    game.tick(1)
+    assert game._class_snapshot(p)["haste_remaining"] == 2
+    game.tick(g.BRUNO_INTRO_SECONDS - 1)
+    assert game._class_snapshot(p)["haste_remaining"] == 2
+    game._begin_wave()
     assert p.skills.haste_until == 0
-    arrow.x = 65
-    game.tick(.1)
-    assert game._class_attack_cooldown(p) == pytest.approx(.5 / 1.5)
-    awarded = p.skills.haste_until
-    arrow.x = 51
-    game.tick(.1)
-    arrow.x = 65
-    game.tick(.1)
-    assert p.skills.haste_until == awarded
+
+
+@pytest.mark.parametrize("class_id", ["armored", "queen"])
+def test_other_classes_do_not_gain_attack_run_after_dash(class_id):
+    game, p = fighting(class_id)
+    game.dash(p.id)
+    game.tick(.5)
+    assert p.skills.haste_until == 0 and game._class_attack_cooldown(p) == .5
+
+
+def test_large_tick_does_not_extend_attack_run_beyond_two_seconds():
+    game, p = fighting()
+    game.dash(p.id)
     game.tick(3)
+    assert p.skills.haste_until == pytest.approx(2.5)
     assert game._class_attack_cooldown(p) == .5
 
 
-def test_damage_invalidates_near_miss_and_large_tick_sweep_still_sees_pass():
+def test_cancelled_dash_does_not_grant_attack_run():
     game, p = fighting()
-    arrow = g.Arrow(51, 42, speed=0)
-    game.arrows = [arrow]
-    game.tick(.1)
-    game._damage(p, 1, "hit")
-    arrow.x = 65
-    game.tick(.1)
-    assert p.skills.haste_until == 0
-    game.arrows = [g.Arrow(10, 44.9, speed=100, dx=1, dy=0)]
+    game.dash(p.id)
+    game._begin_absorption()
     game.tick(1)
-    assert p.skills.haste_until > game.elapsed
+    assert not p.dash_remaining and p.skills.haste_until == 0
+
+
+def test_queen_fully_grown_brood_has_five_companions_and_fifteen_defense_charges():
+    game, p = fighting("queen")
+    game.tick(30)
+    assert p.skills.brood == 5
+    assert len(game._brood_positions(p)) == 5
+    assert game._class_snapshot(p)["passive"] == "5 / 5"
+    assert game.use_skill(p.id, "e")
+    assert p.skills.charges == 15
 
 
 def test_chitin_blocks_full_hit_consumes_attack_and_regenerates_after_ten_seconds():
@@ -320,13 +368,13 @@ def test_queen_brood_growth_cap_and_damage_removes_hp_and_one_companion():
     game.tick(.01)
     assert p.skills.brood == 2
     game.tick(18)
-    assert p.skills.brood == 7
+    assert p.skills.brood == 5
     game._damage(p, .5, "money")
-    assert p.hp == 19.5 and p.skills.brood == 6
+    assert p.hp == 19.5 and p.skills.brood == 4
     game.tick(2.99)
-    assert p.skills.brood == 6
+    assert p.skills.brood == 4
     game.tick(.01)
-    assert p.skills.brood == 7
+    assert p.skills.brood == 5
     for _ in range(8):
         game._damage(p, .5, "hit")
     assert p.skills.brood == 0 and p.hp == 15.5
@@ -335,12 +383,12 @@ def test_queen_brood_growth_cap_and_damage_removes_hp_and_one_companion():
 
 def test_queen_parallel_owned_normal_shots_formation_and_pickup_weapons():
     game, p = fighting("queen")
-    p.skills.brood = 7
+    p.skills.brood = 5
     game.use_skill(p.id, "q", 100, 42)
     assert game.attack(p.id, 100, 42)
-    assert len(game.balls) == 8
+    assert len(game.balls) == 6
     assert all(b.owner_id == p.id for b in game.balls)
-    assert [b.damage for b in game.balls] == [1] * 8
+    assert [b.damage for b in game.balls] == [1] * 6
     assert len({(b.vx, b.vy) for b in game.balls}) == 1
     game.balls.clear()
     p.next_attack_at = 0
@@ -362,7 +410,7 @@ def test_queen_defense_counts_whole_projectiles_and_ends_on_charges_or_thirty_se
     assert p.hp == p.max_hp
     p.skills.e_ready = 0
     game.use_skill(p.id, "e")
-    p.skills.brood = 7
+    p.skills.brood = 5
     assert p.skills.charges == 6  # New brood does not refill this cast.
     game.tick(30)
     assert not game._queen_defending(p)
@@ -390,12 +438,12 @@ def test_removed_items_have_no_settings_or_drop_catalog_entries():
 def test_companion_hits_credit_owner_and_transition_discards_remaining_shots():
     game, p = fighting("queen")
     p.x, p.y = 10, game.man_y + 6
-    p.skills.brood = 7
+    p.skills.brood = 5
     game.use_skill(p.id, "q", 150, p.center[1])
     game.attack(p.id, 150, p.center[1])
     before = game.boss_hp
     game._move_balls(2)
-    assert before - game.boss_hp == p.damage_dealt == 8
+    assert before - game.boss_hp == p.damage_dealt == 6
     p.next_attack_at = 0
     game.boss_hp = 5001
     game.attack(p.id, 150, p.center[1])

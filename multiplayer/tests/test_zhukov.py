@@ -736,7 +736,7 @@ def test_queen_beams_stop_at_obstacles_without_companion_duplication(weapon):
     player.x, player.y = 10, 26
     player.effects[weapon] = g.Effect(game.elapsed + 10)
     player.class_id = "queen"
-    player.skills.brood = 7
+    player.skills.brood = 5
     assert game.set_fire(player.id, True, 180, 27)
     rays = game._player_laser_rays(player)
     assert len(rays) == 1
@@ -1002,6 +1002,20 @@ def test_moving_building_blocks_beam_for_the_time_it_crosses_the_path():
     game.elapsed = 1
     g.UPGRADES["eye_laser"].tick(game, player, player.effects["eye_laser"], 1)
     assert game.boss_hp == game.boss_max_hp - 5
+
+
+def test_lightning_interception_respects_a_crate_crossing_between_frames():
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 100, 35
+    player.x, player.y = 10, 20
+    game.zhukov_obstacles = [obstacle(40, 30, 0)]
+    game._previous_obstacles = [(40, 10)]
+    player.effects["lightning"] = Effect(game.elapsed + 1)
+    assert game.set_fire(player.id, True, 180, 22)
+    cells = [(80, 22)]
+    assert game._lightning_intercepts(cells, 0)
+    assert not game._lightning_intercepts(cells, .5)
+    assert game._lightning_intercepts(cells, 1)
 
 
 def test_zhukov_walks_around_a_box_instead_of_remaining_stuck():
