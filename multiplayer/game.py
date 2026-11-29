@@ -19,7 +19,7 @@ W, H = 200, 60
 TICK = 1 / 30
 ZHUKOV_OBSTACLE_LABELS = ("Яндекс.Практикум", "Skillbox", "Java Роадмап")
 ZHUKOV_OBSTACLE_W, ZHUKOV_OBSTACLE_H = 19, 5
-ZHUKOV_OBSTACLE_SLOTS = tuple((x, y) for x in (4, 65, 115, 180) for y in (2, 15, 40, 53))
+ZHUKOV_OBSTACLE_SLOTS = tuple((x, y) for x in (4, 65, 115, 180) for y in (10, 21, 40, 53))
 
 MIN_PLAYERS = 1
 PLAYER_MAX_HP = 3
