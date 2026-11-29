@@ -1424,10 +1424,12 @@ class Game:
                 self.mentor_beam_state = "cooldown"
                 self.mentor_beam_timer = self.settings.mentor_beam_cooldown
         if self.mentor_torpedo_timer <= 1e-9:
-            target = self.rng.choice(self.alive())
             x, y = self.man_x + MENTOR_W / 2, self.man_y + MENTOR_H / 2
-            tx, ty = target.center
-            self.torpedoes.append(Torpedo(x, y, math.atan2((ty - y) * 2, tx - x), target.id))
+            for target in self.alive():
+                if not target.connected:
+                    continue
+                tx, ty = target.center
+                self.torpedoes.append(Torpedo(x, y, math.atan2((ty - y) * 2, tx - x), target.id))
             self.mentor_torpedo_timer = self.settings.mentor_torpedo_interval
 
     def _mentor_health_bursts(self) -> None:

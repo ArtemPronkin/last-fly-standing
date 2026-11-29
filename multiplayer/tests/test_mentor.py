@@ -138,19 +138,66 @@ def test_large_step_does_not_extend_dash_immunity_or_warning():
     assert player.hp == 99 and player.dash_remaining == 0
 
 
-def test_torpedo_fires_every_three_seconds_at_random_live_player_without_marker():
-    game, group = fighting(4)
-    game._eliminate(group[0], "down")
+@pytest.mark.parametrize("players", [1, 4])
+def test_torpedoes_fire_every_three_seconds_at_each_live_player_without_marker(players):
+    game, group = fighting(players)
     game.tick(3 - 1e-6)
     assert not game.torpedoes
     game.tick(1e-6)
-    assert len(game.torpedoes) == 1
-    assert game.torpedoes[0].target_id in {p.id for p in group[1:]}
+    assert len(game.torpedoes) == players
+    assert {t.target_id for t in game.torpedoes} == {p.id for p in group}
+    for torpedo in game.torpedoes:
+        target = game.players[torpedo.target_id]
+        assert torpedo.x == game.man_x + g.MENTOR_W / 2
+        assert torpedo.y == game.man_y + g.MENTOR_H / 2
+        assert torpedo.angle == pytest.approx(math.atan2((target.center[1] - torpedo.y) * 2,
+                                                       target.center[0] - torpedo.x))
     assert not game.snapshot()["bruno"]["laser"]["warning"]
     assert game.snapshot()["tongue"]["state"] == "idle"
     game.torpedoes.clear()
     game.tick(3)
-    assert len(game.torpedoes) == 1
+    assert len(game.torpedoes) == players
+    assert {t.target_id for t in game.torpedoes} == {p.id for p in group}
+
+
+def test_next_homing_salvo_excludes_dead_disconnected_and_spectating_players():
+    game, group = fighting(4)
+    game.tick(3)
+    assert len(game.torpedoes) == 4
+    game.torpedoes.clear()
+    game._eliminate(group[1], "down")
+    game.disconnect(group[2].id)
+    spectator = game.add_player("Late")
+    assert spectator.connected and not spectator.alive
+    game.tick(3)
+    assert len(game.torpedoes) == 2
+    assert {t.target_id for t in game.torpedoes} == {group[0].id, group[3].id}
+
+
+def test_homing_salvo_uses_configured_interval_without_duplicate_launches():
+    game, group = fighting(4, mentor_torpedo_interval=.2)
+    game.tick(.2 - 1e-6)
+    assert not game.torpedoes
+    game.tick(1e-6)
+    assert len(game.torpedoes) == len(group)
+    game._prepare_mentor_attacks()
+    game.tick(0)
+    assert len(game.torpedoes) == len(group)
+    assert game.mentor_torpedo_timer == pytest.approx(.2)
+
+
+def test_radial_burst_stays_eight_torpedoes_and_preserves_homing_salvo_timer():
+    game, group = fighting(4)
+    game.tick(1)
+    remaining = game.mentor_torpedo_timer
+    hit(game, 240)
+    assert len(game.torpedoes) == 8
+    assert all(t.target_id is None for t in game.torpedoes)
+    assert game.mentor_torpedo_timer == remaining
+    game.mentor_torpedo_timer = 0
+    game._prepare_mentor_attacks()
+    assert len(game.torpedoes) == 12
+    assert {t.target_id for t in game.torpedoes if t.target_id is not None} == {p.id for p in group}
 
 
 def test_homing_turn_is_limited_speed_uses_screen_units_and_lost_target_keeps_course():
