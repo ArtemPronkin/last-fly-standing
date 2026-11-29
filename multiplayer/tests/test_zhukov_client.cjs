@@ -40,6 +40,19 @@ test("questions use server colors and interviews display alternating typing", ()
   assert.ok(calls.some(([text]) => text.includes("sout")));
 });
 
+test("building has a facade and an overhead label; crate keeps its original look", () => {
+  const calls = [];
+  const {drawZhukov} = vm.runInNewContext(source + ";({drawZhukov})", {ZHUKOV: assets, put: (...args) => calls.push(args)});
+  const state = {questions: [], keyboards: [], book: [], state: "interview", typing: "sout", blush: false,
+    obstacles: [{x: 10, y: 5, w: 19, h: 5, style: 0, label: "Skillbox"},
+      {x: 50, y: 5, w: 19, h: 5, style: 1, label: "Project Maneger"}]};
+  drawZhukov({hp: 1, x: 100, y: 20}, state, "", "white");
+  assert.ok(calls.some(([text, x, y]) => text === "+-----------------+" && x === 10 && y === 5));
+  assert.ok(calls.some(([text, , y]) => text === "Project Maneger" && y === 4));
+  assert.ok(calls.some(([text, x]) => text.includes("[] [] []") && x === 50));
+  assert.ok(calls.some(([text, x]) => text.includes("|___|") && x === 50));
+});
+
 test("stun stops local prediction even during a previously active dash", () => {
   const movement = html.slice(html.indexOf("function moveFly("), html.indexOf("function mentorLines("));
   const {predictMovement} = vm.runInNewContext(movement + ";({predictMovement})", {W: 200, H: 60, FLY_W: 7, FLY_H: 4});

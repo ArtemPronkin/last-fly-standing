@@ -594,3 +594,296 @@ def test_eye_lasers_stop_at_obstacle_and_do_not_damage_boss_behind_it():
     assert game.set_fire(player.id, True, 180, 26.5)
     game.tick(.2)
     assert game.boss_hp == game.boss_max_hp - 4
+
+
+def obstacle(x, y, style=1, angle=0):
+    return {"x": x, "y": y, "w": 19, "h": 5, "label": "Skillbox",
+            "style": style, "angle": angle, "orbit": 0.0}
+
+
+def test_buildings_move_but_boxes_and_cutscenes_stay_still():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    player.x, player.y = 150, 2
+    game.zhukov_obstacles = [obstacle(10, 10, 0), obstacle(30, 45, 1)]
+    game.tick(.5)
+    box, building = game.zhukov_obstacles
+    assert (box["x"], box["y"]) == (10, 10)
+    assert building["x"] == pytest.approx(34)
+    assert building["y"] == pytest.approx(45)
+    game._begin_scene("zhukov_drink")
+    position = building["x"], building["y"]
+    game.tick(1)
+    assert (building["x"], building["y"]) == position
+
+
+def test_buildings_reflect_below_hud_without_clipping_their_label():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    player.x, player.y = 150, 50
+    game.zhukov_obstacles = [obstacle(20, g.ZHUKOV_BUILDING_MIN_Y, angle=-math.pi / 2)]
+    game.tick(g.TICK)
+    building = game.zhukov_obstacles[0]
+    assert building["y"] == g.ZHUKOV_BUILDING_MIN_Y
+    game.tick(.5)
+    assert building["y"] > g.ZHUKOV_BUILDING_MIN_Y
+
+
+def test_building_contact_sticks_fly_for_one_second_then_releases_it():
+    game, (player,) = fighting(player_speed=100, zhukov_stage_duration=300, zhukov_question_damage=1)
+    game.man_x, game.man_y = 120, 10
+    game.zhukov_obstacles = [obstacle(40, 25, angle=math.pi / 2)]
+    player.x, player.y = 29, 25
+    game.set_input(player.id, 1, 0)
+    assert game.dash(player.id)
+    game.tick(.15)
+    assert player.learning_until > game.elapsed
+    assert player.learning_building == 0 and player.dash_remaining == 0
+    assert not game.dash(player.id)
+    assert game.attack(player.id, 180, 25)  # Learning prevents movement, not firing.
+    assert game.snapshot()["players"][0]["learning"]
+    question = TheoryQuestion("Q", *player.center, 0, 0, 0)
+    game._sweep_zhukov_projectile(question, 0, {player.id: (player.x, player.y)})
+    assert player.hp == 99  # No dash immunity survives the collision.
+    offset = (player.x - game.zhukov_obstacles[0]["x"], player.y - game.zhukov_obstacles[0]["y"])
+    game.set_input(player.id, -1, 0)
+    game.tick(.2)
+    assert (player.x - game.zhukov_obstacles[0]["x"], player.y - game.zhukov_obstacles[0]["y"]) == pytest.approx(offset)
+    remaining = player.learning_until - game.elapsed
+    game.tick(remaining)
+    assert not game.snapshot()["players"][0]["learning"]
+    before = player.x
+    game.tick(.05)
+    assert player.x < before
+    assert game.dash(player.id)
+
+
+def test_moving_building_can_catch_a_stationary_fly_and_carry_it():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    game.man_x, game.man_y = 100, 5
+    game.zhukov_obstacles = [obstacle(30, 40)]
+    player.x, player.y = 50, 40
+    game.tick(.3)
+    assert player.learning_building == 0
+    assert player.learning_until > game.elapsed
+    assert player.x == pytest.approx(game.zhukov_obstacles[0]["x"] + 19)
+
+
+def test_building_catches_fly_when_contact_occurs_midway_through_a_diagonal_step():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    game.man_x, game.man_y = 120, 10
+    game.zhukov_obstacles = [obstacle(30, 30, angle=math.pi / 4)]
+    player.x, player.y = 49.05, 26.01
+    game.tick(g.TICK)
+    assert player.learning_building == 0 and player.learning_until > game.elapsed
+    building = game.zhukov_obstacles[0]
+    assert g.solid_rects_touch((player.x, player.y, g.FLY_W, g.FLY_H),
+                               (building["x"], building["y"], building["w"], building["h"]))
+
+
+def test_box_blocks_fly_without_starting_learning():
+    game, (player,) = fighting(player_speed=100, zhukov_stage_duration=300)
+    game.man_x, game.man_y = 120, 10
+    game.zhukov_obstacles = [obstacle(40, 25, 0)]
+    player.x, player.y = 30, 25
+    game.set_input(player.id, 1, 0)
+    game.tick(.2)
+    assert player.x == pytest.approx(33)
+    assert player.learning_until == 0
+
+
+def test_zhukov_collides_with_obstacle_gains_temporary_boost_and_faster_attacks():
+    game, (player,) = fighting(zhukov_speed=40, zhukov_book_radius=1, zhukov_stage_duration=300)
+    game.man_x, game.man_y = 50, 20
+    player.x, player.y = 150, 28
+    game.zhukov_obstacles = [obstacle(80, 25, 0)]
+    game.zhukov_book_cooldown = 1.5
+    game.tick(.25)
+    assert game.man_x <= 80 - g.ZHUKOV_W + 1e-8
+    assert game.zhukov_boost_until > game.elapsed
+    assert game.zhukov_book_cooldown <= game.settings.zhukov_book_cooldown * g.ZHUKOV_BOOST_COOLDOWN
+    # Contact is not refreshed indefinitely while the boss remains touching.
+    until = game.zhukov_boost_until
+    game.settings = g.replace(game.settings, zhukov_speed=0)
+    game.tick(1)
+    assert game.zhukov_boost_until == until
+    game.tick(until - game.elapsed)
+    assert game.snapshot()["zhukov"]["boost_remaining"] == 0
+
+
+def test_building_contacts_zhukov_without_crossing_him_and_triggers_boost():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    game.man_x, game.man_y = 80, 20
+    player.x, player.y = 160, 50
+    game.zhukov_obstacles = [obstacle(60, 25)]
+    game.tick(.3)
+    building = game.zhukov_obstacles[0]
+    assert building["x"] + building["w"] <= game.man_x + 1e-8
+    assert game.zhukov_boost_until > game.elapsed
+
+
+def test_brief_contact_during_a_diagonal_boss_move_still_triggers_boost():
+    game, (player,) = fighting(zhukov_speed=40, zhukov_book_radius=1, zhukov_stage_duration=300)
+    game.man_x, game.man_y = 57.95, 10
+    player.x, player.y = 150, 0
+    game.zhukov_obstacles = [obstacle(80, 29.99, 0)]
+    game.tick(g.TICK)
+    assert game.man_y + g.ZHUKOV_H < 29.99
+    assert game.zhukov_boost_until > game.elapsed
+
+
+def test_attached_fly_is_not_carried_through_another_obstacle():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    game.man_x, game.man_y = 120, 10
+    game.zhukov_obstacles = [obstacle(30, 30), obstacle(58, 30, 0)]
+    player.x, player.y = 49, 30
+    game._teach_fly(player, 0, game.elapsed)
+    game.tick(1)
+    assert player.x + g.FLY_W <= 58 + 1e-8
+    assert game.zhukov_obstacles[0]["x"] + 19 <= player.x + 1e-8
+
+
+def test_boost_doubles_zhukov_speed_and_shortens_book_cooldown():
+    game, (player,) = fighting(zhukov_speed=10, zhukov_book_radius=1, zhukov_stage_duration=300)
+    game.man_x, game.man_y = 40, 20
+    player.x, player.y = 150, 28
+    game.zhukov_boost_until = game.elapsed + 3
+    game.tick(.5)
+    assert game.man_x == pytest.approx(50)
+    game.zhukov_book_timer = .01
+    game.zhukov_book_target = player.id
+    game.zhukov_book_struck = True
+    game.tick(.01)
+    assert game.zhukov_book_cooldown == pytest.approx(game.settings.zhukov_book_cooldown * .25)
+
+
+def test_interview_buildings_change_labels_approach_and_orbit_without_crossing_boss():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    player.x, player.y = 175, 54
+    game.zhukov_obstacles = [obstacle(4, 10, 0), obstacle(4, 21), obstacle(4, 40, 0),
+                             obstacle(175, 21), obstacle(65, 53, 0), obstacle(115, 53)]
+    original = [o["label"] for o in game.zhukov_obstacles]
+    game.zhukov_heal_from = game.boss_hp
+    game._begin_scene("zhukov_drink")
+    game.tick(g.DRINK_SECONDS)
+    labels = [o["label"] for o in game.snapshot()["zhukov"]["obstacles"]]
+    assert labels[1::2] == list(g.ZHUKOV_INTERVIEW_LABELS)
+    assert labels[0::2] == original[0::2]
+    building = game.zhukov_obstacles[1]
+    start = building["x"], building["y"]
+    start_angle = building["orbit"]
+    center = game.man_x + g.ZHUKOV_W / 2, game.man_y + g.ZHUKOV_H / 2
+    def distance():
+        return math.hypot(building["x"] + building["w"] / 2 - center[0],
+                          (building["y"] + building["h"] / 2 - center[1]) * 2)
+    initial = distance()
+    for _ in range(150):
+        game.tick(g.TICK)
+        for o in game.zhukov_obstacles:
+            assert not (game.man_x < o["x"] + o["w"] and game.man_x + g.ZHUKOV_W > o["x"] and
+                        game.man_y < o["y"] + o["h"] and game.man_y + g.ZHUKOV_H > o["y"])
+    assert (building["x"], building["y"]) != start
+    assert building["orbit"] > start_angle
+    assert distance() < initial
+    game._begin_scene("zhukov_return")
+    game.tick(g.RETURN_SECONDS)
+    assert [o["label"] for o in game.snapshot()["zhukov"]["obstacles"]] == original
+
+
+def test_moving_building_catches_shot_between_frames():
+    game, _ = fighting()
+    game.zhukov_obstacles = [obstacle(40, 35)]
+    game.balls = [g.Ball(50, 27, 0, 0, 0)]
+    game._move_balls(.1, previous_obstacles=[(40, 15)])
+    assert not game.balls
+    assert game.boss_hp == game.boss_max_hp
+
+
+def test_moving_building_blocks_beam_for_the_time_it_crosses_the_path():
+    game, (player,) = fighting(eye_laser_dps=10)
+    game.man_x, game.man_y = 100, 20
+    player.x, player.y = 10, 26
+    game.zhukov_obstacles = [obstacle(40, 30)]
+    game._previous_obstacles = [(40, 20)]
+    game._previous_flies = {player.id: (player.x, player.y)}
+    game._previous_bosses = {key: position for key, (_, position, _) in game._boss_shapes().items()}
+    player.effects["eye_laser"] = g.Effect(10)
+    player.fire_aim, player.fire_until = (180, 26.5), 10
+    game.elapsed = 1
+    g.UPGRADES["eye_laser"].tick(game, player, player.effects["eye_laser"], 1)
+    assert game.boss_hp == game.boss_max_hp - 5
+
+
+def test_zhukov_walks_around_a_box_instead_of_remaining_stuck():
+    game, (player,) = fighting(zhukov_speed=40, zhukov_book_radius=1, zhukov_stage_duration=300)
+    game.man_x, game.man_y = 50, 20
+    player.x, player.y = 150, 28
+    game.zhukov_obstacles = [obstacle(80, 25, 0)]
+    for _ in range(90):
+        game.tick(g.TICK)
+        assert not (game.man_x < 99 and game.man_x + g.ZHUKOV_W > 80 and
+                    game.man_y < 30 and game.man_y + g.ZHUKOV_H > 25)
+    assert game.man_x > 99
+
+
+def test_building_reaches_and_follows_interview_orbit():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    player.x, player.y = 0, 0
+    game.zhukov_obstacles = [obstacle(4, 30)]
+    game.zhukov_heal_from = game.boss_hp
+    game._begin_scene("zhukov_drink")
+    game.tick(g.DRINK_SECONDS)
+    game.tick(20)
+    building = game.zhukov_obstacles[0]
+    dx = building["x"] + building["w"] / 2 - game.man_x - g.ZHUKOV_W / 2
+    dy = (building["y"] + building["h"] / 2 - game.man_y - g.ZHUKOV_H / 2) * 2
+    assert math.hypot(dx, dy) == pytest.approx(g.ZHUKOV_ORBIT_RADIUS, abs=2)
+    angle = math.atan2(dy, dx)
+    game.tick(5)
+    dx = building["x"] + building["w"] / 2 - game.man_x - g.ZHUKOV_W / 2
+    dy = (building["y"] + building["h"] / 2 - game.man_y - g.ZHUKOV_H / 2) * 2
+    assert (math.atan2(dy, dx) - angle) % math.tau == pytest.approx(5 * g.ZHUKOV_ORBIT_SPEED, abs=.1)
+    assert math.hypot(dx, dy) == pytest.approx(g.ZHUKOV_ORBIT_RADIUS, abs=2)
+
+
+def test_learning_and_boost_freeze_during_cutscene_and_reset_on_new_wave():
+    game, (player,) = fighting(zhukov_stage_duration=300)
+    game.zhukov_obstacles = [obstacle(40, 25)]
+    player.x, player.y = 33, 25
+    game._teach_fly(player, 0, game.elapsed)
+    game.zhukov_boost_until = game.elapsed + g.ZHUKOV_BOOST_SECONDS
+    game.zhukov_heal_from = game.boss_hp
+    game._begin_scene("zhukov_drink")
+    game.tick(g.DRINK_SECONDS / 2)
+    assert player.learning_until - game.elapsed == pytest.approx(1)
+    assert game.zhukov_boost_until - game.elapsed == pytest.approx(3)
+    game._begin_wave()
+    assert player.learning_until == 0 and player.learning_building is None
+    assert not player.learning_contacts and game.zhukov_boost_until == 0
+
+
+def test_obstacle_and_learning_are_shared_only_with_own_room():
+    with TestClient(app) as client:
+        code, other = [client.post("/api/rooms").json()["code"] for _ in range(2)]
+        with client.websocket_connect(f"/ws/{code}") as host, client.websocket_connect(f"/ws/{code}") as guest:
+            host.send_json({"t": "join", "name": "Host"})
+            welcome = host.receive_json()
+            guest.send_json({"t": "join", "name": "Guest"})
+            guest.receive_json()
+            game = ROOMS[code].game
+            game.settings = g.RoomSettings(boss_type="zhukov", zhukov_speed=0)
+            assert game.start(welcome["id"])
+            game.tick(g.COUNTDOWN_SECONDS)
+            game.zhukov_obstacles = [obstacle(40, 25, angle=math.pi / 2)]
+            player = game.players[welcome["id"]]
+            player.x, player.y = 33, 25
+            game._teach_fly(player, 0, game.elapsed)
+            for _ in range(120):
+                state = guest.receive_json()
+                if state.get("t") == "state" and any(p.get("learning") for p in state["players"]):
+                    break
+            else:
+                pytest.fail("Learning state did not reach the guest")
+            assert state["zhukov"]["obstacles"][0]["style"] == 1
+            assert any(p["id"] == player.id and p["learning"] for p in state["players"])
+            assert not ROOMS[other].game.zhukov_obstacles
+        ROOMS[code].task.cancel()
+        ROOMS[other].task.cancel()
