@@ -18,7 +18,7 @@ def fighting(players=1, **settings):
     game = g.Game(random.Random(17))
     group = [game.add_player(f"P{i}") for i in range(players)]
     assert game.update_settings(group[0].id, {"boss_type": "zhukov", "player_hp": 100,
-        "zhukov_speed": 0, "zhukov_question_damage": 0, "zhukov_keyboard_damage": 0} | settings) is None
+        "zhukov_speed": 0, "zhukov_obstacle_count": 0, "zhukov_question_damage": 0, "zhukov_keyboard_damage": 0} | settings) is None
     assert game.start(group[0].id)
     game.tick(g.COUNTDOWN_SECONDS)
     game.zhukov_question_timer = 1000
@@ -116,6 +116,65 @@ def test_interview_types_without_walking_then_throws_at_farthest_player():
     assert keyboard.vx < 0 and keyboard.vy < 0
     assert keyboard.vx * (far.center[1] - keyboard.y) == pytest.approx(keyboard.vy * (far.center[0] - keyboard.x))
     assert math.hypot(keyboard.vx, keyboard.vy * 2) == pytest.approx(60)
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top", "bottom"])
+@pytest.mark.parametrize("dashing", [False, True])
+def test_interview_blocks_fly_and_dash_on_every_side(side, dashing):
+    game, (player,) = fighting(player_speed=200, dash_distance=100)
+    game.zhukov_state = "interview"
+    x, y = game.man_x, game.man_y
+    positions = {
+        "left": (x - g.FLY_W - 2, y + 5, 1, 0, x - g.FLY_W),
+        "right": (x + g.ZHUKOV_W + 2, y + 5, -1, 0, x + g.ZHUKOV_W),
+        "top": (x + 5, y - g.FLY_H - 2, 0, 1, y - g.FLY_H),
+        "bottom": (x + 5, y + g.ZHUKOV_H + 2, 0, -1, y + g.ZHUKOV_H),
+    }
+    player.x, player.y, dx, dy, boundary = positions[side]
+    game.set_input(player.id, dx, dy)
+    if dashing:
+        assert game.dash(player.id)
+    hp = player.hp
+    game.tick(.3)
+    assert (player.x if dx else player.y) == pytest.approx(boundary)
+    assert player.hp == hp
+
+
+def test_interview_slides_along_edge_and_preparation_remains_passable():
+    game, (player,) = fighting(player_speed=100)
+    player.x, player.y = game.man_x - g.FLY_W, game.man_y + 4
+    game.zhukov_state = "interview"
+    game.set_input(player.id, 1, 1)
+    old_y = player.y
+    game.tick(.1)
+    assert player.x == pytest.approx(game.man_x - g.FLY_W)
+    assert player.y > old_y
+    game.zhukov_state = "preparation"
+    game.set_input(player.id, 1, 0)
+    game.tick(.1)
+    assert player.x > game.man_x - g.FLY_W
+
+
+def test_interview_transition_moves_overlapping_flies_to_nearest_available_edge():
+    game, (player,) = fighting(zhukov_stage_duration=1, zhukov_book_damage=0)
+    player.x, player.y = game.man_x + 1, game.man_y + 5
+    hp = player.hp
+    game.tick(1)
+    assert game.scene == "zhukov_drink"
+    game.tick(g.DRINK_SECONDS)
+    assert game.zhukov_state == "interview"
+    assert player.x == pytest.approx(game.man_x - g.FLY_W)
+    assert player.hp == hp
+
+
+def test_interview_separation_stays_inside_arena_when_boss_is_at_edge():
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 0, 0
+    player.x, player.y = 1, 1
+    game._separate_zhukov_fly(player)
+    assert player.x == g.ZHUKOV_W and player.y == 1
+    assert 0 <= player.x <= g.W - g.FLY_W
+    assert 0 <= player.y <= g.H - g.FLY_H
 
 
 def test_book_stuns_for_exact_duration_blocks_actions_then_movement_resumes():
@@ -375,3 +434,65 @@ def test_full_settings_payload_fits_and_zhukov_is_isolated_between_rooms():
             assert ROOMS[code].game.boss_max_hp == 800
         ROOMS[code].task.cancel()
         ROOMS[other].task.cancel()
+
+
+@pytest.mark.parametrize("count", [0, 1, 16])
+def test_obstacles_are_created_per_zhukov_wave_and_reset(count):
+    game = g.Game(random.Random(17))
+    players = [game.add_player(str(i)) for i in range(10)]
+    assert game.update_settings(players[0].id, {"boss_type": "zhukov", "zhukov_obstacle_count": count}) is None
+    assert game.start(players[0].id)
+    obstacles = game.snapshot()["zhukov"]["obstacles"]
+    assert len(obstacles) == count
+    assert len({(o["x"], o["y"]) for o in obstacles}) == count
+    for o in obstacles:
+        assert o["label"] in g.ZHUKOV_OBSTACLE_LABELS
+        assert not game._pickup_position_free(o["x"] + o["w"] / 2, o["y"] + o["h"] / 2)
+        for p in players:
+            assert not (o["x"] - g.FLY_W < p.x < o["x"] + o["w"] and
+                        o["y"] - g.FLY_H < p.y < o["y"] + o["h"])
+    game._clear_arena("mentor")
+    assert game.snapshot()["zhukov"]["obstacles"] == []
+
+
+@pytest.mark.parametrize("bad", [-1, 17, 1.5, True])
+def test_obstacle_count_rejects_invalid_values(bad):
+    game = g.Game()
+    player = game.add_player("host")
+    assert game.update_settings(player.id, {"zhukov_obstacle_count": bad}) == "invalid"
+    assert game.settings.zhukov_obstacle_count == 3
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top", "bottom"])
+@pytest.mark.parametrize("dashing", [False, True])
+def test_obstacle_blocks_full_fly_path_during_movement_and_dash(side, dashing):
+    game, (player,) = fighting(zhukov_obstacle_count=1, player_speed=200, dash_distance=100)
+    o = {"x": 40, "y": 10, "w": 19, "h": 5, "label": "Skillbox", "style": 0}
+    game.zhukov_obstacles = [o]
+    positions = {
+        "left": (o["x"] - g.FLY_W - 2, o["y"], 1, 0, o["x"] - g.FLY_W),
+        "right": (o["x"] + o["w"] + 2, o["y"], -1, 0, o["x"] + o["w"]),
+        "top": (o["x"], o["y"] - g.FLY_H - 2, 0, 1, o["y"] - g.FLY_H),
+        "bottom": (o["x"], o["y"] + o["h"] + 2, 0, -1, o["y"] + o["h"]),
+    }
+    player.x, player.y, dx, dy, boundary = positions[side]
+    game.set_input(player.id, dx, dy)
+    if dashing:
+        assert game.dash(player.id)
+    hp = player.hp
+    game._move_flies(.3)
+    assert (player.x if dx else player.y) == pytest.approx(boundary)
+    assert player.hp == hp
+
+
+def test_interview_separation_avoids_obstacle_at_nearest_boss_edge():
+    game, (player,) = fighting()
+    game.man_x, game.man_y = 60, 20
+    game.zhukov_obstacles = [{"x": 40, "y": 20, "w": 19, "h": 5, "label": "Skillbox", "style": 0}]
+    player.x, player.y = 61, 21
+    game._separate_zhukov_fly(player)
+    o = game.zhukov_obstacles[0]
+    assert not (o["x"] - g.FLY_W < player.x < o["x"] + o["w"] and
+                o["y"] - g.FLY_H < player.y < o["y"] + o["h"])
+    assert not (game.man_x - g.FLY_W < player.x < game.man_x + g.ZHUKOV_W and
+                game.man_y - g.FLY_H < player.y < game.man_y + g.ZHUKOV_H)
