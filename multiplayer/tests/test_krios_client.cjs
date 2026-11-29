@@ -17,6 +17,15 @@ test("Krios has five phase portraits, a hair layer and a sword label", () => {
   assert.ok(hair.join("\n").includes("~~"));
   assert.ok(html.includes('const KRIOS_SWORD_LABEL = "Z ЛИБЕРАЛОВ";'));
   assert.ok(html.includes("const KRIOS_GUITAR = String.raw`"));
+  assert.ok(html.includes("const KRIOS_GUITAR_BLINK = "));
+  assert.ok(html.includes("const KRIOS_HEAL_COLOR = "));
+  assert.ok(html.includes("const KRIOS_HURT_COLOR = "));
+  assert.ok(html.includes('guitar.state === "warning"'));
+  assert.ok(html.includes("guitarBlink"));
+  assert.ok(html.includes("krios.gifts"));
+  assert.ok(html.includes('bruno.heal'));
+  assert.ok(html.includes("KRIOS_HEAL_COLOR"));
+  assert.ok(html.includes('"#22c55e"'));
 });
 
 test("the Krios settings category exposes every network field", () => {

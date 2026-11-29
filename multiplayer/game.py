@@ -23,9 +23,11 @@ from zhukov import (ZHUKOV_W, ZHUKOV_H, BOOK_ART, QUESTIONS, ENGLISH_QUESTIONS,
 from krios import (KRIOS_NAME, KRIOS_W, KRIOS_H, KRIOS_PHASES, KRIOS_SWORD_LABEL,
                    HAIR_STRANDS, HAIR_HIT_INTERVAL, HAIR_HEAD_ROW, SWORD_ACTIVE,
                    SWORD_MODES, SWORD_SWEEP, SWORD_SPIN, ULT_WARNING,
-                   JUMP_INTERVAL, JUMP_TIME,
+                   JUMP_INTERVAL, JUMP_TIME, GUITAR_RANGE, GUITAR_ART,
                    DRONE_TURN_RATE, DRONE_LIFETIME, LINKEDIN_SUBSCRIPTIONS,
-                   KriosText, KriosDrone, KriosGuitar, KriosBruno, phase_for_health)
+                   GIFT_SPEED, GIFT_LIFETIME, GIFT_INTERVAL, GIFT_HEAL,
+                   KriosText, KriosDrone, KriosGuitar, KriosGift, KriosBruno,
+                   phase_for_health)
 
 W, H = 200, 60
 TICK = 1 / 30
@@ -843,7 +845,19 @@ class Game(FlyClassRules):
         self.krios_texts: list[KriosText] = []
         self.krios_drones: list[KriosDrone] = []
         self.krios_guitars: list[KriosGuitar] = []
+        self.krios_gifts: list[KriosGift] = []
+        self.krios_gift_timer = GIFT_INTERVAL
+        self.krios_flash_kind = ""
+        self.krios_flash_until = 0.0
+        self.krios_guitar_state = "idle"
+        self.krios_guitar_timer = 0.0
+        self.krios_guitar_angle = 0.0
+        self.krios_guitar_start_angle = 0.0
+        self.krios_guitar_target_angle = 0.0
+        self.krios_guitar_target: int | None = None
+        self.krios_guitar_hit_players: set[int] = set()
         self.krios_brunos: list[KriosBruno] = []
+        self.krios_explosions: list[dict] = []
         self.krios_ult_state = "idle"
         self.krios_ult_timer = 0.0
         self.krios_ult_kind = "guitars"
@@ -1056,7 +1070,7 @@ class Game(FlyClassRules):
         x, y = decoy.center
         radius = self.settings.decoy_blast_radius
         for collection in (self.arrows, self.questions, self.torpedoes, self.krios_texts,
-                           self.krios_drones, self.krios_guitars, self.flying_keyboards):
+                           self.krios_drones, self.krios_guitars, self.krios_gifts, self.flying_keyboards):
             for projectile in list(collection):
                 cells = projectile.cells(projectile.x, projectile.y) if isinstance(projectile, Arrow) else projectile.cells()
                 if any(math.hypot(c[0] + .5 - x, (c[1] + .5 - y) * 2) <= radius for c in cells):
@@ -2563,7 +2577,19 @@ class Game(FlyClassRules):
         self.krios_texts.clear()
         self.krios_drones.clear()
         self.krios_guitars.clear()
+        self.krios_gifts.clear()
+        self.krios_gift_timer = GIFT_INTERVAL
+        self.krios_flash_kind = ""
+        self.krios_flash_until = 0.0
+        self.krios_guitar_state = "idle"
+        self.krios_guitar_timer = 0.0
+        self.krios_guitar_angle = 0.0
+        self.krios_guitar_start_angle = 0.0
+        self.krios_guitar_target_angle = 0.0
+        self.krios_guitar_target = None
+        self.krios_guitar_hit_players.clear()
         self.krios_brunos.clear()
+        self.krios_explosions.clear()
         self.krios_ult_state = "idle"
         self.krios_ult_timer = 0.0
         self.krios_ult_kind = self._krios_config()["ult"]
@@ -2597,13 +2623,89 @@ class Game(FlyClassRules):
     def _krios_frenzy(self) -> float:
         return self.settings.krios_frenzy_multiplier if self._krios_config().get("frenzy") else 1.0
 
+    def _krios_ult_snapshot(self) -> dict:
+        config = self._krios_config()
+        kind = config["ult"]
+        if kind == "hair":
+            state, timer = self.krios_hair_state, self.krios_hair_timer
+        elif kind == "sword":
+            state = self.krios_sword_state
+            timer = (self.krios_sword_timer if state != "idle"
+                     else self.krios_sword_cooldown)
+        elif kind == "guitar":
+            state = self.krios_guitar_state
+            timer = (self.krios_guitar_timer if state != "idle"
+                     else self.krios_ult_timer)
+        else:
+            state, timer = self.krios_ult_state, self.krios_ult_timer
+        return {"kind": kind, "name": config["ult_name"], "state": state,
+                "timer": round(max(0.0, timer), 3)}
+
     def _krios_ult_interval(self) -> float:
         if self._krios_config()["ult"] == "drones":
             return self.settings.krios_drone_interval
         return self.settings.krios_ult_interval
 
+    def _krios_flash(self, kind: str, duration: float = .5) -> None:
+        self.krios_flash_kind = kind
+        self.krios_flash_until = self.elapsed + duration
+
+    def _heal_krios(self, amount: float) -> None:
+        """Heal the boss past its maximum: the phase does not regress on overheal."""
+        if amount <= 0 or self.boss_hp <= 0 or self.phase != PLAYING:
+            return
+        self.boss_hp = round(self.boss_hp + amount, 6)
+        self._krios_flash("heal")
+
+    def _spawn_krios_gift(self) -> None:
+        side = self.rng.choice(("left", "right", "top", "bottom"))
+        if side == "left":
+            x, y = 1.0, self.rng.uniform(3, H - 6)
+        elif side == "right":
+            x, y = W - 2.0, self.rng.uniform(3, H - 6)
+        elif side == "top":
+            x, y = self.rng.uniform(3, W - 8), 1.0
+        else:
+            x, y = self.rng.uniform(3, W - 8), H - 4.0
+        kind = "draft" if self.krios_phase == 1 else "job"
+        self.krios_gifts.append(KriosGift(x, y, kind, self.elapsed))
+
+    def _move_krios_gifts(self, dt: float) -> None:
+        kept = []
+        center = (self.man_x + KRIOS_W / 2, self.man_y + KRIOS_H / 2)
+        for gift in self.krios_gifts:
+            if self.elapsed - gift.born_at > GIFT_LIFETIME:
+                continue
+            cells = gift.cells()
+            if self._krios_beam_intercepts([(col, row) for col, row, _ in cells]):
+                self._explode_krios(gift.x, gift.y)
+                continue
+            dx = center[0] - gift.x
+            dy = (center[1] - gift.y) * 2
+            distance = math.hypot(dx, dy)
+            step = GIFT_SPEED * dt
+            heal = max(1, round(self.boss_max_hp * GIFT_HEAL[gift.kind]))
+            if distance <= max(step, 2.0):
+                self._heal_krios(heal)
+                continue
+            gift.x += dx / distance * step
+            gift.y += dy / distance * step / 2
+            if (self.man_x <= gift.x <= self.man_x + KRIOS_W and
+                    self.man_y <= gift.y <= self.man_y + KRIOS_H):
+                self._heal_krios(heal)
+                continue
+            kept.append(gift)
+        self.krios_gifts = kept
+
     def _advance_krios_phase(self) -> None:
         if self.boss_hp <= 0:
+            if self.krios_phase == 4:
+                # Never lose the final phase to a killing blow at the last threshold.
+                self.krios_phase = 5
+                self.krios_chocolate = True
+                self.boss_hp = 1
+                self._stop_krios_attacks()
+                self._begin_scene("krios_chocolate")
             return
         target = phase_for_health(self.boss_hp, self.boss_max_hp)
         if target <= self.krios_phase:
@@ -2639,8 +2741,9 @@ class Game(FlyClassRules):
         config = self._krios_config()
         step = min(step, 1 / 30)
         timers = [self.krios_text_timer]
-        if config["ult"] in ("guitars", "linkedin", "drones"):
-            timers.append(self.krios_ult_timer)
+        if config["ult"] in ("guitar", "guitars", "linkedin", "drones"):
+            timers.append(self.krios_guitar_timer if config["ult"] == "guitar" and
+                          self.krios_guitar_state != "idle" else self.krios_ult_timer)
         elif config["ult"] == "hair":
             timers.append(self.krios_hair_timer)
         if config["sword"]:
@@ -2666,7 +2769,9 @@ class Game(FlyClassRules):
                 self.krios_text_timer += interval
         else:
             self.krios_text_timer = max(.1, interval)
-        if config["ult"] in ("guitars", "linkedin", "drones"):
+        if config["ult"] == "guitar":
+            self._prepare_krios_guitar()
+        elif config["ult"] in ("guitars", "linkedin", "drones"):
             ult_interval = max(.1, self._krios_ult_interval() / frenzy)
             while self.krios_ult_timer <= 1e-9:
                 if self.krios_ult_state == "idle":
@@ -2905,6 +3010,55 @@ class Game(FlyClassRules):
                 kept.append(guitar)
         self.krios_guitars = kept
 
+    def _explode_krios(self, x: float, y: float) -> None:
+        self.krios_explosions.append({"x": x, "y": y, "until": self.elapsed + .45})
+
+    def _krios_ball_hits_drone(self, x: float, y: float, end_x: float, end_y: float):
+        steps = max(1, math.ceil(math.hypot(end_x - x, (end_y - y) * 2) * 2))
+        for drone in list(self.krios_drones):
+            cells = {(col, row) for col, row, _ in drone.cells()}
+            for i in range(steps + 1):
+                t = i / steps
+                col = math.floor(x + (end_x - x) * t)
+                row = math.floor(y + (end_y - y) * t)
+                if (col, row) in cells:
+                    return drone
+        return None
+
+    def _segment_hits_cells(self, x: float, y: float, end_x: float, end_y: float, cells) -> bool:
+        steps = max(1, math.ceil(math.hypot(end_x - x, (end_y - y) * 2) * 2))
+        targets = {(col, row) for col, row, _ in cells}
+        for i in range(steps + 1):
+            t = i / steps
+            col = math.floor(x + (end_x - x) * t)
+            row = math.floor(y + (end_y - y) * t)
+            if (col, row) in targets:
+                return True
+        return False
+
+    def _krios_ball_hits_gift(self, x: float, y: float, end_x: float, end_y: float):
+        for gift in list(self.krios_gifts):
+            if self._segment_hits_cells(x, y, end_x, end_y, gift.cells()):
+                return gift
+        return None
+
+    def _krios_ball_hits_bruno(self, x: float, y: float, end_x: float, end_y: float):
+        shape = ((0, 0), (BRUNO_W, 0), (BRUNO_W, BRUNO_H), (0, BRUNO_H))
+        for bruno in list(self.krios_brunos):
+            if bruno.hp <= 0:
+                continue
+            if segment_polygon_hit(x - bruno.x, y - bruno.y,
+                                   end_x - bruno.x, end_y - bruno.y, shape) is not None:
+                return bruno
+        return None
+
+    def _krios_beam_intercepts(self, cells, fraction=1.0, previous=None):
+        at = getattr(self, "_step_started_at", self.elapsed)
+        players = [p for p in self.alive()
+                   if self._weapon_kind(p, at) in BEAM_WEAPONS and self._beam_firing(p, at)]
+        rays = self._lightning_rays(fraction, previous, players)
+        return self._lightning_intercepts(cells, fraction, previous, rays=rays)
+
     def _move_krios_drones(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
         dt *= self._world_slow()
         frenzy = self._krios_frenzy()
@@ -2937,7 +3091,7 @@ class Game(FlyClassRules):
                 x = old_x + (new_x - old_x) * t
                 y = old_y + (new_y - old_y) * t
                 cells = drone.cells(x, y)
-                if self._lightning_intercepts([(col, row) for col, row, _ in cells], t, previous):
+                if self._krios_beam_intercepts([(col, row) for col, row, _ in cells], t, previous):
                     consumed = True
                     break
                 for player in self.alive():
@@ -2951,12 +3105,101 @@ class Game(FlyClassRules):
                         break
                 if consumed:
                     break
-            if consumed or self.elapsed - drone.born_at > DRONE_LIFETIME:
+            if consumed:
+                self._explode_krios(drone.x, drone.y)
+                continue
+            if self.elapsed - drone.born_at > DRONE_LIFETIME:
                 continue
             drone.x, drone.y = new_x, new_y
             if any(0 <= col < W and 0 <= row < H for col, row, _ in drone.cells()):
                 kept.append(drone)
         self.krios_drones = kept
+
+    def _krios_guitar_cells(self, angle: float | None = None):
+        angle = self.krios_guitar_angle if angle is None else angle
+        hand_x, hand_y = self.man_x + KRIOS_W - 4, self.man_y + 10
+        cells = {}
+        length = GUITAR_RANGE - 4
+        steps = max(2, math.ceil(length * 2))
+        glyph = ("-", "\\", "|", "/")[round(angle / (math.pi / 4)) % 4]
+        for i in range(steps + 1):
+            distance = length * i / steps
+            col = math.floor(hand_x + math.cos(angle) * distance + .5)
+            row = math.floor(hand_y + math.sin(angle) * distance / 2 + .5)
+            if 0 <= col < W and 0 <= row < H:
+                cells[col, row] = glyph
+        # A real guitar body at the end of the swing; the neck points back to the hand.
+        body_x = hand_x + math.cos(angle) * length
+        body_y = hand_y + math.sin(angle) * length / 2
+        for col, row, glyph in glyph_cells(GUITAR_ART, body_x, body_y):
+            if 0 <= col < W and 0 <= row < H:
+                cells[col, row] = glyph
+        return [(col, row, glyph) for (col, row), glyph in cells.items()]
+
+    def _prepare_krios_guitar(self) -> None:
+        if self.krios_guitar_state != "idle" or self.krios_ult_timer > 1e-9:
+            return
+        target = self._closest_fly((self.man_x + KRIOS_W / 2, self.man_y + 10))
+        if target is None:
+            return
+        self.krios_guitar_target = target.id
+        self.krios_guitar_angle = -math.pi / 2
+        self.krios_guitar_start_angle = self.krios_guitar_angle
+        self.krios_guitar_target_angle = self.krios_guitar_angle
+        self.krios_guitar_state = "warning"
+        self.krios_guitar_timer = .6
+        self.krios_guitar_hit_players.clear()
+
+    def _update_krios_guitar(self, dt: float) -> None:
+        if self.krios_guitar_state == "idle":
+            return
+        self.krios_guitar_timer = max(0.0, self.krios_guitar_timer - dt)
+        if self.krios_guitar_state == "warning":
+            target = self._attack_target(self.krios_guitar_target)
+            self.krios_guitar_angle = -math.pi / 2
+            if target is not None and target.alive and target.connected:
+                self.krios_guitar_target_angle = math.atan2(
+                    (target.center[1] - (self.man_y + 10)) * 2,
+                    target.center[0] - (self.man_x + KRIOS_W - 4))
+            if self.krios_guitar_timer <= 1e-9:
+                self.krios_guitar_state = "active"
+                self.krios_guitar_timer = .35
+                self.krios_guitar_start_angle = self.krios_guitar_angle
+                self.krios_guitar_hit_players.clear()
+            return
+        target = self._attack_target(self.krios_guitar_target)
+        if target is not None and target.alive and target.connected:
+            self.krios_guitar_target_angle = math.atan2(
+                (target.center[1] - (self.man_y + 10)) * 2,
+                target.center[0] - (self.man_x + KRIOS_W - 4))
+            dx = target.center[0] - (self.man_x + KRIOS_W / 2)
+            dy = target.center[1] - (self.man_y + KRIOS_H / 2)
+            distance = math.hypot(dx, dy * 2)
+            if distance > 1e-9:
+                step = min(distance, 110.0 * dt)
+                self.man_x = max(0.0, min(W - KRIOS_W,
+                                           self.man_x + dx / distance * step))
+                self.man_y = max(0.0, min(H - KRIOS_H,
+                                           self.man_y + dy / distance * step / 2))
+        progress = max(0.0, min(1.0, 1.0 - self.krios_guitar_timer / .35))
+        smooth = progress * progress * (3.0 - 2.0 * progress)
+        delta = self.krios_guitar_target_angle - self.krios_guitar_start_angle
+        delta = math.atan2(math.sin(delta), math.cos(delta))
+        self.krios_guitar_angle = self.krios_guitar_start_angle + delta * smooth
+        cells = self._krios_guitar_cells()
+        for player in self.alive():
+            if player.dash_remaining > 0 or player.id in self.krios_guitar_hit_players:
+                continue
+            if any(player.touches(col, row) for col, row, _ in cells):
+                if self._damage(player, self.settings.krios_text_damage,
+                                f"Гитара {KRIOS_NAME}: {player.name}"):
+                    self.krios_guitar_hit_players.add(player.id)
+                if self.phase != PLAYING:
+                    return
+        if self.krios_guitar_timer <= 1e-9:
+            self.krios_guitar_state = "idle"
+            self.krios_guitar_target = None
+            self.krios_ult_timer = max(.1, self._krios_ult_interval() / self._krios_frenzy())
 
     def _krios_sword_cells(self, angle: float | None = None, thick: bool = False):
         angle = self.krios_sword_angle if angle is None else angle
@@ -3063,47 +3306,16 @@ class Game(FlyClassRules):
 
     def _spawn_krios_brunos(self) -> None:
         speed = BRUNO_SPEED * self._krios_frenzy()
-        center_x = (W - BRUNO_W) / 2
-        center_y = (H - BRUNO_H) / 2
         spawns = (
-            ("left", -BRUNO_W, center_y, speed, 0.0),
-            ("right", W, center_y, -speed, 0.0),
-            ("top", center_x, -BRUNO_H, 0.0, speed / 2),
-            ("bottom", center_x, H, 0.0, -speed / 2),
+            ("top", -BRUNO_W, 2.0, speed, 0.0),
+            ("bottom", W, H - BRUNO_H - 2.0, -speed, 0.0),
+            ("left", 2.0, -BRUNO_H, 0.0, speed / 2),
+            ("right", W - BRUNO_W - 2.0, H, 0.0, -speed / 2),
         )
         for side, x, y, vx, vy in spawns:
             self.krios_brunos.append(KriosBruno(
                 float(x), float(y), side, vx, vy, self.elapsed))
         self.krios_bruno_timer = 0.0
-
-    def _damage_krios_bruno_laser(self, bruno: KriosBruno,
-                                  start: tuple[float, float], end: tuple[float, float],
-                                  previous: dict[int, tuple[float, float]]) -> None:
-        eyes = [(bruno.x + dx, bruno.y + dy) for dx, dy in BRUNO_EYES]
-        for player in self.alive():
-            umbrella = player.effects.get("umbrella")
-            if (player.id in bruno.hit_players or player.dash_remaining > 0 or
-                    (umbrella is not None and umbrella.expires_at >= self.elapsed - 1e-9)):
-                continue
-            old_x, old_y = previous.get(player.id, (player.x, player.y))
-            travel = (math.hypot(player.x - old_x, (player.y - old_y) * 2) +
-                      math.hypot(end[0] - start[0], (end[1] - start[1]) * 2) * 2)
-            steps = max(1, math.ceil(travel * 2))
-            hit = False
-            for i in range(steps + 1):
-                t = i / steps
-                px = old_x + (player.x - old_x) * t
-                py = old_y + (player.y - old_y) * t
-                aim = (start[0] + (end[0] - start[0]) * t,
-                       start[1] + (end[1] - start[1]) * t)
-                if any(self._laser_hits_fly(px, py, eye, aim) for eye in eyes):
-                    hit = True
-                    break
-            if hit and self._damage(player, self.settings.laser_damage,
-                                    f"Bruno ({bruno.side}): {player.name}"):
-                bruno.hit_players.add(player.id)
-                if self.phase != PLAYING:
-                    return
 
     def _update_krios_brunos(self, dt: float,
                              previous: dict[int, tuple[float, float]]) -> None:
@@ -3117,48 +3329,38 @@ class Game(FlyClassRules):
             return
         kept = []
         for bruno in self.krios_brunos:
+            bruno.hit = max(0.0, bruno.hit - dt)
+            area = [(col, row) for col in range(int(bruno.x), int(bruno.x) + BRUNO_W)
+                    for row in range(int(bruno.y), int(bruno.y) + BRUNO_H)
+                    if 0 <= col < W and 0 <= row < H]
+            if area and self._krios_beam_intercepts(area):
+                self._explode_krios(bruno.x + BRUNO_W / 2, bruno.y + BRUNO_H / 2)
+                continue
+            bruno.x += bruno.vx * dt
+            bruno.y += bruno.vy * dt
+            aim = (self.man_x + KRIOS_W / 2, self.man_y + KRIOS_H / 2)
             if bruno.laser_state == "idle":
-                if bruno.side in ("left", "right"):
-                    bruno.x += bruno.vx * dt
-                    at_center = abs(bruno.x + BRUNO_W / 2 - W / 2) <= 14
-                else:
-                    bruno.y += bruno.vy * dt
-                    at_center = abs(bruno.y + BRUNO_H / 2 - H / 2) <= 8
-                if not bruno.fired and at_center:
-                    target = self._closest_fly((bruno.x + BRUNO_W / 2,
-                                                bruno.y + BRUNO_H / 2))
-                    if target is not None:
-                        bruno.target_id = target.id
-                        bruno.aim = tuple(map(float, target.center))
-                        bruno.aim_old = bruno.aim
-                        bruno.laser_state = "warning"
-                        bruno.laser_timer = TONGUE_WARN
-                        bruno.hit_players.clear()
-                        bruno.fired = True
+                if not bruno.fired and self.elapsed - bruno.born_at >= .5:
+                    bruno.laser_state = "warning"
+                    bruno.laser_timer = TONGUE_WARN
+                    bruno.aim = aim
+                    bruno.fired = True
             elif bruno.laser_state == "warning":
                 bruno.laser_timer = max(0.0, bruno.laser_timer - dt)
-                target = self._attack_target(bruno.target_id)
-                if target is not None and target.alive and target.connected:
-                    if bruno.laser_timer > TONGUE_LOCK:
-                        bruno.aim = tuple(map(float, target.center))
+                bruno.aim = aim
                 if bruno.laser_timer <= 1e-9:
                     bruno.laser_state = "firing"
                     bruno.laser_timer = self.settings.bruno_laser_duration
-                    bruno.aim_old = bruno.aim
-                    bruno.hit_players.clear()
+                    bruno.next_hit = 0.0
             else:
-                old_aim = bruno.aim
-                target = self._attack_target(bruno.target_id)
-                if target is not None and target.alive and target.connected:
-                    bruno.aim = chase_point(old_aim, target.center,
-                                            self.settings.bruno_laser_speed, dt)
                 bruno.laser_timer = max(0.0, bruno.laser_timer - dt)
-                self._damage_krios_bruno_laser(bruno, old_aim, bruno.aim, previous)
-                if self.phase != PLAYING:
-                    return
+                bruno.aim = aim
+                if self.elapsed + 1e-9 >= bruno.next_hit:
+                    bruno.next_hit = self.elapsed + 1.0
+                    if self.boss_hp > 0:
+                        self._heal_krios(self.settings.laser_damage)
                 if bruno.laser_timer <= 1e-9:
                     bruno.laser_state = "idle"
-                    bruno.target_id = None
             if -BRUNO_W - 4 < bruno.x < W + 4 and -BRUNO_H - 4 < bruno.y < H + 4:
                 kept.append(bruno)
         self.krios_brunos = kept
@@ -3175,7 +3377,8 @@ class Game(FlyClassRules):
             self.man_y = self.krios_jump_from[1] + (self.krios_jump_to[1] - self.krios_jump_from[1]) * smooth
             self.man_moving = False
             return True
-        if self.krios_jump_timer <= 1e-9 and self.krios_sword_state == "idle":
+        if (self.krios_jump_timer <= 1e-9 and self.krios_sword_state == "idle" and
+                self.krios_guitar_state == "idle"):
             targets = self._attack_targets()
             if targets:
                 target = self.rng.choice(targets)
@@ -3196,11 +3399,13 @@ class Game(FlyClassRules):
         frenzy = self._krios_frenzy()
         self.krios_text_timer = max(0.0, self.krios_text_timer - dt)
         self.krios_ult_timer = max(0.0, self.krios_ult_timer - dt)
+        self.krios_explosions = [e for e in self.krios_explosions if e["until"] > self.elapsed]
         jumping = self._update_krios_jump(dt)
         previous = {p.id: (p.x, p.y) for p in self.alive()}
         previous_boss = (self.man_x, self.man_y)
         self.man_moving = False
-        if self.krios_sword_state == "idle" and not jumping:
+        if (self.krios_sword_state == "idle" and not jumping and
+                self.krios_guitar_state == "idle"):
             prey = self._closest_fly((self.man_x + KRIOS_W / 2, self.man_y + KRIOS_H / 2))
             if prey is not None:
                 cx, cy = self.man_x + KRIOS_W / 2, self.man_y + KRIOS_H / 2
@@ -3221,6 +3426,10 @@ class Game(FlyClassRules):
         self._update_krios_brunos(dt, previous)
         if self.phase != PLAYING:
             return
+        if config["ult"] == "guitar":
+            self._update_krios_guitar(dt)
+            if self.phase != PLAYING:
+                return
         if config["ult"] == "hair":
             self._update_krios_hair(dt, previous)
             if self.phase != PLAYING:
@@ -3234,6 +3443,14 @@ class Game(FlyClassRules):
         self._move_krios_drones(dt, previous)
         if self.phase != PLAYING:
             return
+        if config["ult"] in ("guitar", "linkedin"):
+            self.krios_gift_timer = max(0.0, self.krios_gift_timer - dt)
+            if self.krios_gift_timer <= 1e-9:
+                self._spawn_krios_gift()
+                self.krios_gift_timer = max(.1, GIFT_INTERVAL / frenzy)
+            self._move_krios_gifts(dt)
+            if self.phase != PLAYING:
+                return
         self._update_krios_sword(dt, previous)
         self._resolve_round()
 
@@ -3402,6 +3619,8 @@ class Game(FlyClassRules):
         else:
             self.boss_hp = remaining
             self.boss_hit = .12
+            if self.boss_type == "krios":
+                self._krios_flash("damage")
             if starts_vu:
                 self._begin_zhukov_vu()
             else:
@@ -3523,7 +3742,7 @@ class Game(FlyClassRules):
             return
         candidates = []
         for collection in (self.arrows, self.questions, self.torpedoes, self.turnstiles,
-                           self.krios_texts, self.krios_drones):
+                           self.krios_texts, self.krios_drones, self.krios_gifts):
             for projectile in collection:
                 cells = projectile.cells(projectile.x, projectile.y) if isinstance(projectile, (Arrow, Turnstile)) else projectile.cells()
                 point = min(((cell[0], cell[1]) for cell in cells), key=lambda cell: math.hypot(cell[0] - x, (cell[1] - y) * 2))
@@ -3571,6 +3790,28 @@ class Game(FlyClassRules):
             if self.boss_hp <= 0 and not self.bruno_active:
                 break
             new_x, new_y = ball.x + ball.vx * dt, ball.y + ball.vy * dt
+            if self.boss_type == "krios" and self.krios_gifts:
+                gift = self._krios_ball_hits_gift(ball.x, ball.y, new_x, new_y)
+                if gift is not None:
+                    self.krios_gifts.remove(gift)
+                    self._explode_krios(gift.x, gift.y)
+                    continue
+            if self.boss_type == "krios" and self.krios_brunos:
+                bruno = self._krios_ball_hits_bruno(ball.x, ball.y, new_x, new_y)
+                if bruno is not None:
+                    damage = ball.damage * self._last_chance_power(self.players.get(ball.owner_id))
+                    bruno.hp = max(0, bruno.hp - damage)
+                    bruno.hit = .12
+                    if bruno.hp <= 0:
+                        self.krios_brunos.remove(bruno)
+                        self._explode_krios(bruno.x + BRUNO_W / 2, bruno.y + BRUNO_H / 2)
+                    continue
+            if self.boss_type == "krios" and self.krios_drones:
+                drone = self._krios_ball_hits_drone(ball.x, ball.y, new_x, new_y)
+                if drone is not None:
+                    self.krios_drones.remove(drone)
+                    self._explode_krios(drone.x, drone.y)
+                    continue
             # Relative segments also catch bosses crossing the shot between frames.
             obstacle_hit = self._obstacle_hit(ball.x, ball.y, new_x, new_y, previous=previous_obstacles)
             hits = [(obstacle_hit, None)] if obstacle_hit is not None else []
@@ -4061,16 +4302,7 @@ class Game(FlyClassRules):
                       "jumping": self.krios_jump_remaining > 0,
                       "jump_progress": round(1 - self.krios_jump_remaining / JUMP_TIME, 3)
                       if self.krios_jump_remaining > 0 else 0,
-                      "ult": {"kind": self._krios_config()["ult"],
-                              "name": self._krios_config()["ult_name"],
-                              "state": (self.krios_hair_state if self._krios_config()["ult"] == "hair"
-                                        else self.krios_sword_state if self._krios_config()["ult"] == "sword"
-                                        else self.krios_ult_state),
-                              "timer": round(max(0.0,
-                                                 self.krios_hair_timer if self._krios_config()["ult"] == "hair"
-                                                 else (self.krios_sword_timer if self.krios_sword_state != "idle"
-                                                       else self.krios_sword_cooldown) if self._krios_config()["ult"] == "sword"
-                                                 else self.krios_ult_timer), 3)},
+                      "ult": self._krios_ult_snapshot(),
                       "hair": {"state": self.krios_hair_state,
                                "timer": round(max(0.0, self.krios_hair_timer), 3),
                                "angle": round(self.krios_hair_angle, 3),
@@ -4087,6 +4319,9 @@ class Game(FlyClassRules):
                                   "cells": [list(cell) for cell in drone.cells()]}
                                  for drone in self.krios_drones],
                       "brunos": [{"x": bruno.x, "y": bruno.y, "side": bruno.side,
+                                  "heal": self._krios_config()["ult"] == "sword",
+                                  "hp": bruno.hp, "max_hp": bruno.max_hp,
+                                  "hit": bruno.hit > 0,
                                   "laser": {
                                       "active": bruno.laser_state == "firing",
                                       "warning": bruno.laser_state == "warning",
@@ -4097,6 +4332,21 @@ class Game(FlyClassRules):
                                       "name": (self.players[bruno.target_id].name
                                                if bruno.target_id in self.players else ""),
                                   }} for bruno in self.krios_brunos],
+                      "explosions": [{"x": effect["x"], "y": effect["y"],
+                                      "progress": max(0.0, min(1.0, 1 - (effect["until"] - self.elapsed) / .45))}
+                                     for effect in self.krios_explosions],
+                      "gifts": [{"kind": gift.kind,
+                                 "cells": [list(cell) for cell in gift.cells()]}
+                                for gift in self.krios_gifts],
+                      "flash": {"kind": (self.krios_flash_kind
+                                         if self.elapsed < self.krios_flash_until else ""),
+                                "on": int(self.elapsed / .08) % 2 == 0},
+                      "guitar": {"state": self.krios_guitar_state,
+                                 "timer": round(max(0.0, self.krios_guitar_timer), 3),
+                                 "blink": (int(self.elapsed / .09) % 4
+                                           if self.krios_guitar_state == "warning" else -1),
+                                 "cells": [list(cell) for cell in self._krios_guitar_cells()]
+                                 if self.krios_guitar_state != "idle" else []},
                       "sword": {"state": self.krios_sword_state,
                                 "mode": self.krios_sword_mode,
                                 "timer": round(max(0.0, self.krios_sword_timer), 3),

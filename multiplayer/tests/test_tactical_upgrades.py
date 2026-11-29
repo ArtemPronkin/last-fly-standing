@@ -325,3 +325,80 @@ def test_zero_direct_fire_damage_still_allows_configured_burning():
     assert game.boss_hp == game.boss_max_hp
     game.tick(.25)
     assert p.damage_dealt == 1
+
+
+def test_krios_guitar_tracks_the_decoy_during_windup_and_lunge():
+    game, p, _ = fighting(boss="krios")
+    grant(game, p, "decoy")
+    decoy = game.pickups.decoys[0]
+    p.x, p.y = 180, 50
+    game.krios_ult_timer = 0
+    game._prepare_krios_guitar()
+    assert game.krios_guitar_target == decoy.id
+    game._update_krios_guitar(.3)
+    dx = decoy.center[0] - (game.man_x + g.KRIOS_W - 4)
+    dy = (decoy.center[1] - (game.man_y + 10)) * 2
+    assert game.krios_guitar_target_angle == pytest.approx(math.atan2(dy, dx))
+    game._update_krios_guitar(.3)
+    before = math.hypot(decoy.center[0] - (game.man_x + g.KRIOS_W / 2),
+                        (decoy.center[1] - (game.man_y + g.KRIOS_H / 2)) * 2)
+    game._update_krios_guitar(.1)
+    after = math.hypot(decoy.center[0] - (game.man_x + g.KRIOS_W / 2),
+                       (decoy.center[1] - (game.man_y + g.KRIOS_H / 2)) * 2)
+    assert after < before
+
+
+def test_krios_jump_waits_for_guitar_to_finish_then_can_target_decoy():
+    game, p, _ = fighting(boss="krios")
+    grant(game, p, "decoy")
+    decoy = game.pickups.decoys[0]
+    game.krios_guitar_state, game.krios_jump_timer = "warning", 0
+    game._update_krios_jump(.01)
+    assert game.krios_jump_remaining == 0
+    game.krios_guitar_state = "idle"
+    game._update_krios_jump(.01)
+    assert game.krios_jump_remaining > 0
+    assert game.krios_jump_to == (max(0, min(g.W - g.KRIOS_W, decoy.center[0] - g.KRIOS_W / 2)),
+                                  max(0, min(g.H - g.KRIOS_H, decoy.center[1] - g.KRIOS_H / 2)))
+
+
+def test_krios_bruno_keeps_healing_the_boss_while_decoy_is_active():
+    from krios import KriosBruno
+    game, p, _ = fighting(boss="krios")
+    grant(game, p, "decoy")
+    game.krios_phase = 5
+    bruno = KriosBruno(2, 2, "left", 0, 0, game.elapsed,
+                        laser_state="firing", laser_timer=2)
+    game.krios_brunos = [bruno]
+    hp = game.boss_hp
+    game._update_krios_brunos(.1, {})
+    assert game.boss_hp == hp + game.settings.laser_damage
+    assert bruno.aim == (game.man_x + g.KRIOS_W / 2, game.man_y + g.KRIOS_H / 2)
+    assert p.hp == p.max_hp
+
+
+def test_decoy_blast_also_removes_new_krios_healing_gifts():
+    from krios import KriosGift
+    game, p, _ = fighting(boss="krios")
+    grant(game, p, "decoy")
+    decoy = game.pickups.decoys[0]
+    near = KriosGift(*decoy.center, "draft", game.elapsed)
+    far = KriosGift(180, 50, "job", game.elapsed)
+    game.krios_gifts = [near, far]
+    hp = game.boss_hp
+    game._explode_decoy(decoy)
+    assert game.krios_gifts == [far] and game.boss_hp == hp
+
+
+def test_last_chance_bonus_applies_to_brood_shots_against_krios_healers():
+    from krios import KriosBruno
+    game, p, _ = fighting(boss="krios")
+    p.class_id = "queen"
+    grant(game, p, "last_chance")
+    p.hp = 1
+    bruno = KriosBruno(60, 40, "left", 0, 0, game.elapsed)
+    game.krios_brunos = [bruno]
+    game.balls = [g.Ball(58, 42, 70, 0, p.color, p.id,
+                         damage=game.settings.queen_brood_damage)]
+    game._move_balls(.1)
+    assert bruno.hp == bruno.max_hp - game.settings.queen_brood_damage * 5

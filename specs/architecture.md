@@ -138,7 +138,7 @@ Canvas рисует ASCII, браузер предсказывает тольк�
 | `mentor.beam` | `state`: `idle`/`cooldown`/`warning`/`active`, `axis`: `horizontal`/`vertical`, `timer`, `thickness` в экранных единицах, три `positions` в координатах арены |
 | `mentor.torpedoes` | Массив торпед, каждая — видимые непустые ячейки `[x, y, glyph]` повёрнутого четырёхстрочного ASCII-спрайта; сервер использует эти же ячейки для попаданий, выбранная цель не передаётся |
 | `mentor.money` | `active`, `radius`, `rate`, `center` и `particles` `{x, y, progress}` для полёта 💸 к ментору; каждый импульс уже снял 0,5 ХП на сервере |
-| `krios` | `phase` 1–5, `phases`, `name`, `chocolate`, `frenzy`, `jumping`/`jump_progress`, `ult` с типом/состоянием, `hair` с клетками волос, `texts`, `guitars`, `drones` с `kind`, `brunos` с лазерами, `sword` с режимом и клетками. Геометрия и урон серверные; тела боссов проходимы |
+| `krios` | `phase` 1–5, `phases`, `name`, `chocolate`, `frenzy`, `jumping`/`jump_progress`, `ult` с типом/состоянием, `hair`, `texts`, `guitar`/`guitars`, `gifts` (`draft`/`job`), `flash` (`heal`/`damage`), `drones` с `kind`, `brunos` с `hp`/`heal`/лазерами, `explosions`, `sword`. Геометрия и урон серверные; тела боссов проходимы |
 | `bruno` | Активность, флаг `flyby` для пролётов в финале `@krios2146`, ХП и `max_hp` волны с учётом числа игроков в её начале, координаты, параметры и состояние `laser` |
 | `players` | ID, ник, цвет, позиции, жизнь, подключение, ХП, стамина и параметры дэша |
 | `classes` | Каталог `{id, name, symbol, role, skills}`; навыки содержат описание, клавишу, символ, кулдаун и длительность |
