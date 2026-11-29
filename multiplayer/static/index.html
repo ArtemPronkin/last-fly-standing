@@ -1524,25 +1524,33 @@ function put(text, col, row, color) {
   }
 }
 function turnstileCells(x, y, angle = 0) {
-  // Match Turnstile.cells(): rotate in screen units, then rasterize the frame.
-  const c = Math.cos(angle), s = Math.sin(angle);
-  const points = [[0, 0], [12, 0], [0, 2], [12, 2]].map(([col, row]) => {
-    const rx = col - 6, ry = (row - 1) * 2;
-    return [6 + rx * c - ry * s, 1 + (rx * s + ry * c) / 2];
-  });
-  const cells = new Map();
-  for (const [start, end] of [[0, 1], [0, 2], [1, 3]]) {
-    const [ax, ay] = points[start], [bx, by] = points[end];
-    const direction = Math.atan2((by - ay) * 2, bx - ax);
-    const glyph = ["-", "\\", "|", "/"][((Math.floor(direction / (Math.PI / 4) + .5) % 4) + 4) % 4];
-    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2));
-    for (let i = 0; i <= steps; i++) {
-      const col = Math.floor(x) + Math.floor(ax + (bx - ax) * i / steps + .5);
-      const row = Math.floor(y) + Math.floor(ay + (by - ay) * i / steps + .5);
-      cells.set(`${col},${row}`, [col, row, glyph]);
+  // Exact-angle, origin-relative geometry; reuse it across frames and objects.
+  const cache = turnstileCells.cache ||= new Map();
+  let geometry = cache.get(angle);
+  if (!geometry) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const points = [[0, 0], [12, 0], [0, 2], [12, 2]].map(([col, row]) => {
+      const rx = col - 6, ry = (row - 1) * 2;
+      return [6 + rx * c - ry * s, 1 + (rx * s + ry * c) / 2];
+    });
+    const cells = new Map();
+    for (const [start, end] of [[0, 1], [0, 2], [1, 3]]) {
+      const [ax, ay] = points[start], [bx, by] = points[end];
+      const direction = Math.atan2((by - ay) * 2, bx - ax);
+      const glyph = ["-", "\\", "|", "/"][((Math.floor(direction / (Math.PI / 4) + .5) % 4) + 4) % 4];
+      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2));
+      for (let i = 0; i <= steps; i++) {
+        const col = Math.floor(ax + (bx - ax) * i / steps + .5);
+        const row = Math.floor(ay + (by - ay) * i / steps + .5);
+        cells.set(col + "," + row, [col, row, glyph]);
+      }
     }
+    geometry = [...cells.values()];
+    if (cache.size >= 256) cache.delete(cache.keys().next().value);
+    cache.set(angle, geometry);
   }
-  return [...cells.values()];
+  const col = Math.floor(x), row = Math.floor(y);
+  return geometry.map(([dx, dy, glyph]) => [col + dx, row + dy, glyph]);
 }
 function drawWritingProps(x, y) {
   const paperX = Math.max(0, x - 10), penX = Math.min(W - 7, x + MAN_W);

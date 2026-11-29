@@ -528,6 +528,30 @@ class Arrow:
                 (self.dy < 0 and tail_y < 0) or (self.dy > 0 and tail_y >= H))
 
 
+@lru_cache(maxsize=1024)
+def _turnstile_geometry(angle: float) -> tuple[tuple[int, int], ...]:
+    """Immutable, origin-relative raster. Keep exact angles and the client rounding."""
+    c, s = math.cos(angle), math.sin(angle)
+    points = []
+    for col, row in ((0, 0), (12, 0), (0, 2), (12, 2)):
+        rx, ry = col - 6, (row - 1) * 2
+        points.append((6 + rx * c - ry * s, 1 + (rx * s + ry * c) / 2))
+    cells = set()
+    for start, end in ((0, 1), (0, 2), (1, 3)):
+        ax, ay = points[start]
+        bx, by = points[end]
+        steps = max(1, math.ceil(max(abs(bx - ax), abs(by - ay)) * 2))
+        for i in range(steps + 1):
+            cells.add((math.floor(ax + (bx - ax) * i / steps + .5),
+                       math.floor(ay + (by - ay) * i / steps + .5)))
+    return tuple(sorted(cells))
+
+
+def bounds_overlap(first, second) -> bool:
+    return (first[0] <= second[2] and first[2] >= second[0] and
+            first[1] <= second[3] and first[3] >= second[1])
+
+
 @dataclass
 class Turnstile:
     x: float  # Top-left corner of the upright ASCII frame.
@@ -544,22 +568,9 @@ class Turnstile:
         return self.speed * self.dx / length, self.speed * self.dy / length
 
     def cells(self, x: float, y: float, angle: float | None = None) -> list[tuple[int, int]]:
-        # Rotate in screen units: a character row is twice as tall as a column.
         angle = self.angle if angle is None else angle
-        c, s = math.cos(angle), math.sin(angle)
-        points = []
-        for col, row in ((0, 0), (12, 0), (0, 2), (12, 2)):
-            rx, ry = col - 6, (row - 1) * 2
-            points.append((6 + rx * c - ry * s, 1 + (rx * s + ry * c) / 2))
-        cells = set()
-        for start, end in ((0, 1), (0, 2), (1, 3)):
-            ax, ay = points[start]
-            bx, by = points[end]
-            steps = max(1, math.ceil(max(abs(bx - ax), abs(by - ay)) * 2))
-            for i in range(steps + 1):
-                cells.add((math.floor(x) + math.floor(ax + (bx - ax) * i / steps + 0.5),
-                           math.floor(y) + math.floor(ay + (by - ay) * i / steps + 0.5)))
-        return sorted(cells)
+        col, row = math.floor(x), math.floor(y)
+        return [(col + dx, row + dy) for dx, dy in _turnstile_geometry(angle)]
 
     @property
     def off_screen(self) -> bool:
@@ -597,11 +608,6 @@ class Game(FlyClassRules):
             player.effects.clear()
             player.fire_until = 0.0
             player.skills = ClassState()
-        self._tongue_hazard = object()
-        self._book_hazard = object()
-        self._bruno_hazard = object()
-        self._mentor_hazard = object()
-        self._mouth_hazard = object()
         self.boss_type = boss_type or (next(iter(ENCOUNTERS)) if self.settings.boss_type == "waves"
                                        else self.settings.boss_type)
         self.zhukov_obstacles = []
@@ -1081,7 +1087,6 @@ class Game(FlyClassRules):
         self.phase = CUTSCENE
         for player in self.players.values():
             player.fire_until = 0.0
-            player.skills.near.clear()
         self.scene = scene
         self.timer, self.message = {
             "bruno_intro": (BRUNO_INTRO_SECONDS, BRUNO_INTRO_TEXT),
@@ -1211,7 +1216,6 @@ class Game(FlyClassRules):
             if self.bruno_laser_warning <= 1e-9:
                 self.bruno_laser_warning = 0.0
                 self.bruno_laser_firing = True
-                self._bruno_hazard = object()
             return None
         if not self.bruno_laser_firing:
             self._move_bruno(dt)
@@ -1283,8 +1287,6 @@ class Game(FlyClassRules):
             for i in range(steps + 1):
                 t = i / steps
                 aim = (start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t)
-                for eye in eyes:
-                    self._observe_class_ray(self._bruno_hazard, eye, laser_endpoint(eye, aim), t, previous)
                 if any(self._laser_hits_fly(x + (p.x - x) * t, y + (p.y - y) * t, eye, aim)
                        for eye in eyes):
                     if self._damage(p, self.scaled_setting("laser_damage"), f"Bruno's lasers hit {p.name}"):
@@ -1319,7 +1321,7 @@ class Game(FlyClassRules):
                 for boundary_at in (p.skills.q_until, p.skills.e_until, p.skills.haste_until, p.skills.guard_until):
                     if boundary_at > self.elapsed + 1e-9:
                         step = min(step, boundary_at - self.elapsed)
-                if p.class_id != "ace" or p.skills.near:
+                if p.class_id != "ace":
                     step = min(step, TICK)
                 for effect in p.effects.values():
                     if effect.expires_at > self.elapsed + 1e-9:
@@ -1337,9 +1339,12 @@ class Game(FlyClassRules):
                 coffee = p.effects.get("coffee")
                 multiplier = 1 + self.settings.coffee_regen_bonus / 100 if coffee and coffee.expires_at > self.elapsed - step + 1e-9 else 1
                 p.stamina = min(p.max_stamina, p.stamina + self.settings.stamina_regen * multiplier * step)
+                was_dashing = p.dash_remaining > 0
                 p.dash_remaining = max(0.0, p.dash_remaining - step)
                 if p.dash_remaining < 1e-9:
                     p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
+                    if was_dashing:
+                        self._finish_class_dash(p)
             remaining -= step
             if self.phase != PLAYING:
                 break
@@ -1516,7 +1521,6 @@ class Game(FlyClassRules):
                         progress = first + (last - first) * t
                         cells = glyph_cells(BOOK_ART, hand[0] + (self.zhukov_book_spot[0] - hand[0]) * progress,
                                             hand[1] + (self.zhukov_book_spot[1] - hand[1]) * progress)
-                        self._observe_near(self._book_hazard, ((c, r) for c, r, _ in cells), t, previous)
                         if self._class_intercepts(((c, r) for c, r, _ in cells), t, previous, projectile=False):
                             self.zhukov_book_struck = True
                             break
@@ -1547,7 +1551,6 @@ class Game(FlyClassRules):
                 self.zhukov_book_target = target.id
                 self.zhukov_book_spot = target.center
                 self.zhukov_book_timer = BOOK_WINDUP + BOOK_SWING
-                self._book_hazard = object()
                 self.zhukov_book_struck = False
 
     def _spawn_question(self) -> None:
@@ -1574,7 +1577,6 @@ class Game(FlyClassRules):
             t = i / steps
             nx, ny = x + projectile.vx * dt * t, y + projectile.vy * dt * t
             cells = projectile.cells(nx, ny, angle + rotation * t)
-            self._observe_near(projectile, ((c, r) for c, r, _ in cells), t, previous)
             if keyboard and self._class_intercepts(((c, r) for c, r, _ in cells), t, previous):
                 return "consumed", t
             if not keyboard and (self._shield_blocks(((c, r) for c, r, _ in cells), t, previous) or
@@ -1699,7 +1701,6 @@ class Game(FlyClassRules):
                 self.mentor_beam_next_hit.clear()
             elif self.mentor_beam_state == "warning":
                 self.mentor_beam_state = "active"
-                self._mentor_hazard = object()
                 self.mentor_beam_timer = self.settings.mentor_beam_duration
             else:
                 self.mentor_beam_state = "cooldown"
@@ -1802,10 +1803,6 @@ class Game(FlyClassRules):
         horizontal = self.mentor_beam_axis == "horizontal"
         centers = [((H if horizontal else W) * k / 4) for k in (1, 2, 3)]
         radius = self.settings.mentor_beam_thickness / (4 if horizontal else 2)
-        for center in centers:
-            for fraction in (0, .5, 1):
-                self._observe_class_ray(self._mentor_hazard, (0, center) if horizontal else (center, 0),
-                                        (W, center) if horizontal else (center, H), fraction, previous)
         for p in self.alive():
             if (self.elapsed + 1e-9 < self.mentor_beam_next_hit.get(p.id, 0.0) or
                     p.dash_remaining > 0):
@@ -1863,10 +1860,10 @@ class Game(FlyClassRules):
                                    self._beam_firing(p, getattr(self, "_step_started_at", self.elapsed)) for p in alive)
             class_protection = False
             for p in alive:
-                if not (p.class_id == "ace" or p.class_id == "armored" and p.skills.q_until > self.elapsed or self._queen_defending(p)):
+                if not (p.class_id == "armored" and p.skills.q_until > self.elapsed or self._queen_defending(p)):
                     continue
                 ox, oy = previous.get(p.id, (p.x, p.y))
-                # Broad-phase also encloses the near-miss zone and defensive arcs.
+                # Broad-phase also encloses defensive arcs and the protective swarm.
                 if (right >= min(ox, p.x) - 14 and left <= max(ox, p.x) + FLY_W + 14 and
                         bottom >= min(oy, p.y) - 7 and top <= max(oy, p.y) + FLY_H + 7):
                     class_protection = True
@@ -1884,7 +1881,6 @@ class Game(FlyClassRules):
                 progress = i / steps
                 cells = torpedo.cells(torpedo.x + vx * dt * progress, torpedo.y + vy * dt * progress,
                                       old_angle + (torpedo.angle - old_angle) * progress)
-                self._observe_near(torpedo, ((c, r) for c, r, _ in cells), progress, previous)
                 if self._class_intercepts(((c, r) for c, r, _ in cells), progress, previous):
                     consumed = True
                     break
@@ -1976,7 +1972,6 @@ class Game(FlyClassRules):
     def _timur_mouth_contact(self, p: Player) -> None:
         mouth_x, mouth_y = self.mouth
         cells = [(mouth_x + dx, mouth_y + dy) for dx, dy in MOUTH_CELLS]
-        self._observe_near(self._mouth_hazard, cells)
         if self._class_intercepts(cells, projectile=False):
             return
         touching = p.alive and any(p.touches(mouth_x + dx, mouth_y + dy)
@@ -2096,34 +2091,47 @@ class Game(FlyClassRules):
     def _player_laser_rays(self, player, position=None, boss_positions=None):
         return [ray for rays, _ in self._weapon_ray_groups(player, position, boss_positions) for ray in rays]
 
-    def _lightning_intercepts(self, cells, fraction=1.0, previous=None):
+    def _lightning_rays(self, fraction=1.0, previous=None, players=None):
         at = getattr(self, "_step_started_at", self.elapsed)
-        players = [p for p in self.alive() if self._weapon_kind(p, at) == "lightning" and self._beam_firing(p, at)]
+        if players is None:
+            players = [p for p in self.alive() if self._weapon_kind(p, at) == "lightning" and self._beam_firing(p, at)]
         if not players:
-            return False
-        cells = tuple(cells)
+            return []
         previous = previous if previous is not None else getattr(self, "_previous_flies", {})
         current_bosses = {key: position for key, (_, position, _) in self._boss_shapes().items()}
         old = getattr(self, "_previous_bosses", current_bosses)
         bosses = {key: (old[key][0] * (1 - fraction) + x * fraction, old[key][1] * (1 - fraction) + y * fraction)
                   for key, (x, y) in current_bosses.items()}
+        result = []
         for player in players:
             px, py = previous.get(player.id, (player.x, player.y))
             position = px * (1 - fraction) + player.x * fraction, py * (1 - fraction) + player.y * fraction
             for rays, _ in self._weapon_ray_groups(player, position, bosses, at):
-                for (ax, ay), (bx, by), _ in rays:
-                    dx, dy = bx - ax, (by - ay) * 2
-                    length = dx * dx + dy * dy
-                    for x, y in cells:
-                        t = max(0.0, min(1.0, ((x + .5 - ax) * dx + (y + .5 - ay) * 2 * dy) / length)) if length else 0
-                        if (x + .5 - ax - dx * t) ** 2 + ((y + .5 - ay) * 2 - dy * t) ** 2 > 5:
-                            continue
-                        # ASCII glyphs occupy cells centered at (x + .5, y + .5).
-                        # Expand their bounds by the beam radius in screen units.
-                        shape = ((x - .8, y - .4), (x + 1.8, y - .4),
-                                 (x + 1.8, y + 1.4), (x - .8, y + 1.4))
-                        if segment_polygon_hit(ax, ay, bx, by, shape) is not None:
-                            return True
+                result.extend((player, start, end) for start, end, _ in rays)
+        return result
+
+    def _lightning_intercepts(self, cells, fraction=1.0, previous=None, *, rays=None):
+        rays = self._lightning_rays(fraction, previous) if rays is None else rays
+        if not rays:
+            return False
+        cells = tuple(cells)
+        at = getattr(self, "_step_started_at", self.elapsed)
+        for player, (ax, ay), (bx, by) in rays:
+            # Prepared paths must stop protecting as soon as their owner dies.
+            if not self._beam_firing(player, at):
+                continue
+            dx, dy = bx - ax, (by - ay) * 2
+            length = dx * dx + dy * dy
+            for x, y in cells:
+                t = max(0.0, min(1.0, ((x + .5 - ax) * dx + (y + .5 - ay) * 2 * dy) / length)) if length else 0
+                if (x + .5 - ax - dx * t) ** 2 + ((y + .5 - ay) * 2 - dy * t) ** 2 > 5:
+                    continue
+                # ASCII glyphs occupy cells centered at (x + .5, y + .5).
+                # Expand their bounds by the beam radius in screen units.
+                shape = ((x - .8, y - .4), (x + 1.8, y - .4),
+                         (x + 1.8, y + 1.4), (x - .8, y + 1.4))
+                if segment_polygon_hit(ax, ay, bx, by, shape) is not None:
+                    return True
         return False
 
     def _chain_lightning(self, player, target):
@@ -2286,9 +2294,9 @@ class Game(FlyClassRules):
 
     @staticmethod
     def _turnstile_hits_fly(gate: Turnstile, x: float, y: float, px: float, py: float,
-                           angle: float | None = None) -> bool:
+                           angle: float | None = None, *, cells=None) -> bool:
         fly_x, fly_y = math.floor(px), math.floor(py)
-        for col, row in gate.cells(x, y, angle):
+        for col, row in gate.cells(x, y, angle) if cells is None else cells:
             r = row - fly_y
             if 0 <= r < FLY_H:
                 left, right = FLY_ROW_SPANS[r]
@@ -2299,65 +2307,68 @@ class Game(FlyClassRules):
     def _move_turnstiles(self, dt: float, previous: dict[int, tuple[float, float]]) -> None:
         kept: list[Turnstile] = []
         at = getattr(self, "_step_started_at", self.elapsed)
-        lightning_active = any(self._weapon_kind(p, at) == "lightning" and self._beam_firing(p, at) for p in self.alive())
+        players = self.alive()
+        lightning_players = [p for p in players if self._weapon_kind(p, at) == "lightning" and self._beam_firing(p, at)]
+        motion, barriers = [], []
+        player_travel = 0.0
+        for p in players:
+            px, py = previous.get(p.id, (p.x, p.y))
+            left, top = min(px, p.x), min(py, p.y)
+            right, bottom = max(px, p.x), max(py, p.y)
+            motion.append((p, px, py, (math.floor(left), math.floor(top),
+                                       math.floor(right) + FLY_W - 1, math.floor(bottom) + FLY_H - 1)))
+            player_travel = max(player_travel, math.hypot(p.x - px, (p.y - py) * 2))
+            if p.connected and p.class_id == "armored" and p.skills.q_until > at + 1e-9:
+                # Enclose the entire moving arc, including integer-cell rounding.
+                barriers.append((p, (left + 3 - 11, top + 2 - 6, right + 3 + 11, bottom + 2 + 6)))
+        lightning_paths = {}
         for gate in self.turnstiles:
             vx, vy = gate.velocity
             end_x, end_y = gate.x + vx * dt, gate.y + vy * dt
             rotation = TURNSTILE_SPIN * dt
-            if lightning_active or any(p.class_id == "ace" or p.class_id == "armored" and p.skills.q_until > at for p in self.alive()):
-                # Process interception and damage chronologically, including rotation
-                # and fly motion; the hollow center never intercepts the beam.
-                player_travel = max((math.hypot(p.x - previous.get(p.id, (p.x, p.y))[0],
-                                               (p.y - previous.get(p.id, (p.x, p.y))[1]) * 2)
-                                     for p in self.alive()), default=0)
+            envelope = (min(gate.x, end_x) + 6 - TURNSTILE_RADIUS - 1,
+                        min(gate.y, end_y) + 1 - TURNSTILE_RADIUS / 2 - 1,
+                        max(gate.x, end_x) + 6 + TURNSTILE_RADIUS + 1,
+                        max(gate.y, end_y) + 1 + TURNSTILE_RADIUS / 2 + 1)
+            candidates = [(p, px, py) for p, px, py, bounds in motion
+                          if p.alive and p.id not in gate.hit_players and p.dash_remaining <= 0 and bounds_overlap(envelope, bounds)]
+            protectors = [p for p, bounds in barriers if p.alive and bounds_overlap(envelope, bounds)]
+            destroyed = False
+            if candidates or protectors or lightning_players:
                 travel = math.hypot(vx * dt, vy * dt * 2) + abs(rotation) * TURNSTILE_RADIUS + player_travel
                 steps = max(1, math.ceil(travel * 2))
-                destroyed = False
-                for i in range(steps + 1):
-                    t = i / steps
-                    x, y, angle = gate.x + vx * dt * t, gate.y + vy * dt * t, gate.angle + rotation * t
-                    self._observe_near(gate, gate.cells(x, y, angle), t, previous)
-                    if self._class_intercepts(gate.cells(x, y, angle), t, previous, projectile=False):
-                        destroyed = True
-                        break
-                    if self._lightning_intercepts(gate.cells(x, y, angle), t, previous):
-                        destroyed = True
-                        break
-                    for p in self.alive():
-                        if p.id in gate.hit_players or p.dash_remaining > 0:
-                            continue
-                        px, py = previous.get(p.id, (p.x, p.y))
-                        if self._turnstile_hits_fly(gate, x, y, px + (p.x - px) * t, py + (p.y - py) * t, angle):
-                            if self._damage(p, self.scaled_setting("turnstile_damage"), f"{p.name} hit a turnstile"):
-                                gate.hit_players.add(p.id)
-                gate.x, gate.y = end_x, end_y
-                gate.angle = (gate.angle + rotation) % math.tau
-                if not destroyed and not gate.off_screen:
-                    kept.append(gate)
-                continue
-            for p in self.alive():
-                if p.id in gate.hit_players or p.dash_remaining > 0:
-                    continue
-                px, py = previous.get(p.id, (p.x, p.y))
-                if (max(gate.x, end_x) + 6 + TURNSTILE_RADIUS + 1 < min(px, p.x) or
-                        min(gate.x, end_x) + 6 - TURNSTILE_RADIUS - 1 > max(px, p.x) + FLY_W or
-                        max(gate.y, end_y) + 1 + TURNSTILE_RADIUS / 2 + 1 < min(py, p.y) or
-                        min(gate.y, end_y) + 1 - TURNSTILE_RADIUS / 2 - 1 > max(py, p.y) + FLY_H):
-                    continue
-                steps = max(1, math.ceil(max(abs(vx * dt) + abs(p.x - px),
-                                             abs(vy * dt) + abs(p.y - py)) * 2
-                                         + abs(rotation) * TURNSTILE_RADIUS * 2))
-                for i in range(steps + 1):
-                    t = i / steps
-                    if self._turnstile_hits_fly(gate, gate.x + vx * dt * t, gate.y + vy * dt * t,
-                                               px + (p.x - px) * t, py + (p.y - py) * t,
-                                               gate.angle + rotation * t):
-                        if self._damage(p, self.scaled_setting("turnstile_damage"), f"{p.name} hit a turnstile"):
-                            gate.hit_players.add(p.id)
-                        break
+                paths, beams_near = None, False
+                if lightning_players:
+                    # Reuse identical sample times across gates. Bounds include every
+                    # sampled ray, even when movement swings it across arena corners.
+                    if steps not in lightning_paths:
+                        paths = [self._lightning_rays(i / steps, previous, lightning_players) for i in range(steps + 1)]
+                        points = [point for rays in paths for _, start, end in rays for point in (start, end)]
+                        bounds = ((min(x for x, _ in points) - 2, min(y for _, y in points) - 1.5,
+                                   max(x for x, _ in points) + 2, max(y for _, y in points) + 1.5) if points else None)
+                        lightning_paths[steps] = paths, bounds
+                    paths, bounds = lightning_paths[steps]
+                    beams_near = bounds is not None and bounds_overlap(envelope, bounds)
+                if candidates or protectors or beams_near:
+                    for i in range(steps + 1):
+                        t = i / steps
+                        x, y, angle = gate.x + vx * dt * t, gate.y + vy * dt * t, gate.angle + rotation * t
+                        cells = gate.cells(x, y, angle)
+                        if protectors and self._class_intercepts(cells, t, previous, projectile=False, players=protectors):
+                            destroyed = True
+                            break
+                        if beams_near and self._lightning_intercepts(cells, t, previous, rays=paths[i]):
+                            destroyed = True
+                            break
+                        for p, px, py in candidates:
+                            if not p.alive or p.id in gate.hit_players:
+                                continue
+                            if self._turnstile_hits_fly(gate, x, y, px + (p.x - px) * t, py + (p.y - py) * t, angle, cells=cells):
+                                if self._damage(p, self.scaled_setting("turnstile_damage"), f"{p.name} hit a turnstile"):
+                                    gate.hit_players.add(p.id)
             gate.x, gate.y = end_x, end_y
             gate.angle = (gate.angle + rotation) % math.tau
-            if not gate.off_screen:
+            if not destroyed and not gate.off_screen:
                 kept.append(gate)
         self.turnstiles = kept
 
@@ -2388,7 +2399,6 @@ class Game(FlyClassRules):
                 x = a.x + (new_x - a.x) * i / steps
                 y = a.y + (new_y - a.y) * i / steps
                 cells = a.cells(x, y)
-                self._observe_near(a, cells, i / steps)
                 if self._shield_blocks(cells, i / steps) or self._lightning_intercepts(cells, i / steps):
                     destroyed = True
                     break
@@ -2429,7 +2439,6 @@ class Game(FlyClassRules):
         p.fire_until = 0.0
         p.skills.q_until = p.skills.e_until = p.skills.haste_until = p.skills.guard_until = 0.0
         p.skills.charges = 0
-        p.skills.near.clear()
         p.hp = 0
         p.alive = False
         p.dash_remaining = p.dash_vx = p.dash_vy = 0.0
@@ -2442,15 +2451,11 @@ class Game(FlyClassRules):
                 amount <= 0 or p.dash_remaining > 0):
             return False
         if self._class_absorbs(p):
-            p.skills.damaged_at = self.elapsed
             return True  # A blocked hit is consumed, unlike an invulnerable dash.
-        p.skills.damaged_at = self.elapsed
         p.skills.chitin_at = self.elapsed + 10
         p.skills.brood_at = self.elapsed + 3
         if p.class_id == "queen":
             p.skills.brood = max(0, p.skills.brood - 1)
-        for record in p.skills.near.values():
-            record["invalid"] = True
         p.hp = max(0, round(p.hp - amount, 6))
         p.hit_until = self.elapsed + 0.2
         if p.hp == 0:
@@ -2485,7 +2490,6 @@ class Game(FlyClassRules):
                   round(mouth_y + (ty - mouth_y) * i / steps))
                  for i in range(steps + 1)}
         cells |= {(tx + cx, ty + cy) for cx, cy in TONGUE_SPLASH}
-        self._observe_near(self._tongue_hazard, cells)
         if self._class_intercepts(cells, projectile=False):
             self.tongue_state = "retract"
             self.tongue_timer = TONGUE_RETRACT
@@ -2522,7 +2526,6 @@ class Game(FlyClassRules):
                     self.tongue_target = target.id
                     self.tongue_spot = target.center
                     self.tongue_state = "warn"
-                    self._tongue_hazard = object()
                     self.tongue_timer = TONGUE_WARN
         elif self.tongue_state == "warn":
             prey = self._tongue_prey()

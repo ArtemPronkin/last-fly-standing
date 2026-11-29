@@ -25,7 +25,7 @@ function setup() {
     {id: "queen", name: "Муха-матка", role: "Рой", skills},
     {id: "ace", name: "Муха-ас", role: "Скорость", skills}],
     players: [{id: 1, class_id: "queen", alive: true, connected: true,
-      skills: {passive: "2 / 7", brood: 2, q_cooldown: 0, e_cooldown: 0}}]};
+      skills: {passive: "2 / 5", brood: 2, q_cooldown: 0, e_cooldown: 0}}]};
   const context = vm.createContext({state, myId: 1, aim: {x: 100, y: 30}, $,
     document: {createElement: element, createTextNode: textContent => ({textContent})},
     send: message => {messages.push(message); return true;}});
@@ -92,4 +92,13 @@ test("Q and E use physical keys, do not repeat and ignore text fields", () => {
   handlers.keydown({...event, code: "KeyE"});
   handlers.keydown({...event, target: {tagName: "INPUT"}});
   assert.deepEqual(calls, ["q", "e"]);
+});
+
+test("cached turnstile drawing returns independent translated cells", () => {
+  const cells = vm.runInNewContext(html.slice(html.indexOf("function turnstileCells("),
+    html.indexOf("function drawWritingProps(")) + ";turnstileCells");
+  const first = cells(10, 20, .37);
+  const expected = first.map(([x, y, glyph]) => [x - 13, y - 12, glyph]);
+  first[0][0] = -1000;
+  assert.deepEqual(JSON.parse(JSON.stringify(cells(-3, 8, .37))), JSON.parse(JSON.stringify(expected)));
 });

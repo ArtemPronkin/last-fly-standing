@@ -569,7 +569,7 @@ def test_queen_beams_stop_at_obstacles_without_companion_duplication(weapon):
     player.x, player.y = 10, 26
     player.effects[weapon] = g.Effect(game.elapsed + 10)
     player.class_id = "queen"
-    player.skills.brood = 7
+    player.skills.brood = 5
     assert game.set_fire(player.id, True, 180, 27)
     rays = game._player_laser_rays(player)
     assert len(rays) == 1

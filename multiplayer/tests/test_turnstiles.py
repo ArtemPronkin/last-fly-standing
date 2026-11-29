@@ -289,6 +289,124 @@ process.stdout.write(JSON.stringify(poses.map(pose => cells(...pose))));
                 for col, char in enumerate(line) if char != " "}
 
 
+def test_far_turnstile_skips_raster_even_while_barrier_is_active(monkeypatch):
+    game, host, _ = fighting()
+    host.class_id = "armored"
+    host.skills.q_until = 5
+    gate = g.Turnstile(100, 43, 20)
+    game.turnstiles = [gate]
+
+    def unexpected_raster(*args, **kwargs):
+        pytest.fail("A distant turnstile should only update position and angle")
+
+    monkeypatch.setattr(g.Turnstile, "cells", unexpected_raster)
+    game._move_turnstiles(g.TICK, {})
+    assert gate in game.turnstiles
+    assert gate.x == pytest.approx(100 - 20 * g.TICK)
+    assert gate.angle == pytest.approx(g.TURNSTILE_SPIN * g.TICK)
+
+
+def test_far_turnstile_skips_raster_outside_lightning_path(monkeypatch):
+    game, host, _ = fighting()
+    host.effects["lightning"] = g.Effect(game.elapsed + 10)
+    assert game.set_fire(host.id, True, g.W, host.center[1])
+    game.turnstiles = [g.Turnstile(100, 43, 20)]
+    monkeypatch.setattr(g.Turnstile, "cells", lambda *a, **k: pytest.fail("Gate is far from players and lightning"))
+    game._move_turnstiles(g.TICK, {})
+    assert len(game.turnstiles) == 1
+
+
+def test_nearby_players_and_barrier_share_one_raster_per_pose(monkeypatch):
+    game, host, guest = fighting({"turnstile_damage": 0})
+    third = game.add_player("Third")
+    third.alive = True
+    for player in (host, guest, third):
+        player.x, player.y = 49, 11
+    host.class_id = "armored"
+    host.skills.q_until = 5
+    host.skills.facing = (-1, 0)
+    game.turnstiles = [g.Turnstile(50, 10, 0)]
+    original = g.Turnstile.cells
+    poses = []
+
+    def raster(gate, x, y, angle=None):
+        poses.append((x, y, angle))
+        return original(gate, x, y, angle)
+
+    monkeypatch.setattr(g.Turnstile, "cells", raster)
+    game._move_turnstiles(.1, {})
+    assert len(poses) > 1
+    assert len(poses) == len(set(poses))
+    assert all(p.hp == p.max_hp for p in (host, guest, third))
+
+
+def test_lightning_paths_are_shared_across_turnstiles(monkeypatch):
+    game, host, _ = fighting()
+    host.effects["lightning"] = g.Effect(game.elapsed + 10)
+    game.set_fire(host.id, True, g.W, host.center[1])
+    original = game._weapon_ray_groups
+    calls = []
+
+    def ray_groups(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(game, "_weapon_ray_groups", ray_groups)
+    game.turnstiles = [g.Turnstile(100, 43, 20)]
+    game._move_turnstiles(g.TICK, {})
+    one_gate = len(calls)
+    calls.clear()
+    game.turnstiles = [g.Turnstile(100 + i, 43, 20) for i in range(20)]
+    game._move_turnstiles(g.TICK, {})
+    assert one_gate > 0 and len(calls) == one_gate
+
+
+def test_cached_geometry_is_independent_of_position_and_returned_list_mutation():
+    gate = g.Turnstile(10, 20, 0, angle=math.pi / 7)
+    first = gate.cells(10, 20)
+    shifted = gate.cells(-3, 8)
+    assert shifted == [(x - 13, y - 12) for x, y in first]
+    first.clear()
+    assert gate.cells(-3, 8) == shifted
+
+
+@pytest.mark.parametrize("fraction", [0, .01, .49, .99])
+@pytest.mark.parametrize("angle", [0, math.pi / 7, math.pi / 2, math.pi])
+def test_fractional_pose_culling_keeps_visible_edge_contacts(fraction, angle):
+    game, host, _ = fighting()
+    gate = g.Turnstile(50 + fraction, 20 + fraction, 0, angle=angle)
+    col, row = gate.cells(gate.x, gate.y)[-1]
+    host.x, host.y = col + fraction, row + fraction
+    game.turnstiles = [gate]
+    game._move_turnstiles(0, {})
+    assert host.hp == host.max_hp - 1 and host.id in gate.hit_players
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_culling_matches_exhaustive_checks_for_swept_players_arcs_and_beams(seed, monkeypatch):
+    import copy
+
+    game, host, guest = fighting({"turnstile_damage": 1})
+    rng = random.Random(seed)
+    host.class_id = "armored"
+    host.skills.q_until = 100
+    host.skills.facing = (math.cos(seed), math.sin(seed))
+    guest.effects["lightning"] = g.Effect(100)
+    game.set_fire(guest.id, True, rng.uniform(0, g.W), rng.uniform(0, g.H))
+    previous = {p.id: (p.x - rng.uniform(-25, 25), p.y - rng.uniform(-12, 12)) for p in game.alive()}
+    game.turnstiles = [g.Turnstile(rng.uniform(-10, 200), rng.uniform(-5, 60),
+                                  rng.uniform(0, 200), *rng.choice(g.DIRECTIONS), angle=rng.uniform(0, math.tau))
+                       for _ in range(25)]
+    exhaustive = copy.deepcopy(game)
+    game._move_turnstiles(.2, previous)
+    monkeypatch.setattr(g, "bounds_overlap", lambda first, second: True)
+    exhaustive._move_turnstiles(.2, previous)
+    assert [(p.hp, p.alive, p.skills.chitin) for p in game.players.values()] == [
+        (p.hp, p.alive, p.skills.chitin) for p in exhaustive.players.values()]
+    assert [(a.x, a.y, a.angle, a.hit_players) for a in game.turnstiles] == [
+        (a.x, a.y, a.angle, a.hit_players) for a in exhaustive.turnstiles]
+
+
 @pytest.mark.parametrize("key", ["turnstile_speed_multiplier", "turnstile_interval_multiplier", "turnstile_damage"])
 @pytest.mark.parametrize("value", [True, "1", -1, 10001, float("nan"), float("inf")])
 def test_invalid_turnstile_settings_are_rejected_atomically(key, value):

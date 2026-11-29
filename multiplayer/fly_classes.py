@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+
+BROOD_LIMIT = 5
+ATTACK_RUN_DURATION = 2.0
+ATTACK_RUN_SPEED = 1.4
 
 
 CLASSES = {
     "ace": {
         "name": "Муха-ас", "symbol": ">>", "role": "Скорость и риск",
         "skills": [
-            {"key": "passive", "name": "На волоске", "symbol": "~>",
-             "description": "После выхода из опасной близости: стрельба ×1,5 на 3 с. Каждая опасность даёт бонус один раз; получение урона отменяет пролёт."},
+            {"key": "passive", "name": "Боевой заход", "symbol": "~>",
+             "description": "После окончания дэша: скорость стрельбы снарядами +40% на 2 с. Повторный дэш обновляет время. С Перегрузкой действует больший бонус без перемножения."},
             {"key": "q", "name": "Форсаж", "symbol": ">>", "cooldown": 12, "duration": 4,
              "description": "4 с: скорость полёта ×1,6, стоимость дэша вдвое меньше. Перезарядка 12 с."},
             {"key": "e", "name": "Перегрузка", "symbol": "!!", "cooldown": 35, "duration": 4,
@@ -32,7 +36,7 @@ CLASSES = {
         "name": "Муха-матка", "symbol": "W", "role": "Рой и огневая мощь",
         "skills": [
             {"key": "passive", "name": "Выводок", "symbol": "w",
-             "description": "Начинает с 1 спутником. Каждые 3 с без урона +1, максимум 7. Получение урона снимает ХП и одного спутника. Спутники повторяют обычные выстрелы с уроном 0,5."},
+             "description": "Начинает с 1 спутником. Каждые 3 с без урона +1, максимум 5. Получение урона снимает ХП и одного спутника. Спутники повторяют обычные выстрелы с уроном 0,5."},
             {"key": "q", "name": "На цель!", "symbol": ">w", "cooldown": 12, "duration": 6,
              "description": "6 с: атакующая формация к курсору, урон спутников ×2. Перезарядка 12 с."},
             {"key": "e", "name": "Защитный рой", "symbol": "(w)", "cooldown": 40, "duration": 30,
@@ -57,9 +61,6 @@ class ClassState:
     brood_at: float = 3.0
     charges: int = 0
     facing: tuple[float, float] = (1.0, 0.0)
-    damaged_at: float = -1.0
-    # Keep object references: Python may reuse ids after projectiles disappear.
-    near: dict = field(default_factory=dict)
 
 
 class FlyClassRules:
@@ -122,8 +123,13 @@ class FlyClassRules:
             if p.skills.e_until > self.elapsed + 1e-9:
                 speed = 3
             elif p.skills.haste_until > self.elapsed + 1e-9:
-                speed = 1.5
+                speed = ATTACK_RUN_SPEED
         return self.settings.attack_cooldown / speed
+
+    def _finish_class_dash(self, p):
+        if self.phase == "playing" and p.alive and p.connected and p.class_id == "ace":
+            p.skills.haste_until = self.elapsed + ATTACK_RUN_DURATION
+            p.next_attack_at = min(p.next_attack_at, self.elapsed + self._class_attack_cooldown(p))
 
     def _class_speed(self, p, at=None):
         at = self.elapsed if at is None else at
@@ -162,14 +168,14 @@ class FlyClassRules:
         return {(math.floor(x + 3 + math.cos(angle - math.pi / 3 + i * math.pi / 36) * 10),
                  math.floor(y + 2 + math.sin(angle - math.pi / 3 + i * math.pi / 36) * 5)) for i in range(25)}
 
-    def _class_intercepts(self, cells, fraction=1.0, previous=None, *, projectile=True):
+    def _class_intercepts(self, cells, fraction=1.0, previous=None, *, projectile=True, players=None):
         cells = set(cells)
         if not cells or self.phase != "playing":
             return False
         previous = previous if previous is not None else getattr(self, "_previous_flies", {})
         start = getattr(self, "_step_started_at", self.elapsed)
         at = start + (self.elapsed - start) * fraction
-        for p in self.alive():
+        for p in self.alive() if players is None else players:
             if not p.connected:
                 continue
             px, py = previous.get(p.id, (p.x, p.y))
@@ -186,62 +192,15 @@ class FlyClassRules:
                     return True
         return False
 
-    def _observe_near(self, hazard, cells, fraction=1.0, previous=None):
-        cells = tuple(cells)
-        previous = previous if previous is not None else getattr(self, "_previous_flies", {})
-        for p in self.alive():
-            if p.class_id != "ace" or not p.connected:
-                continue
-            px, py = previous.get(p.id, (p.x, p.y))
-            cx = px + (p.x - px) * fraction + 3
-            cy = py + (p.y - py) * fraction + 2
-            if any(abs(c + .5 - cx) <= 8 and abs((r + .5 - cy) * 2) <= 8 for c, r in cells):
-                self._mark_near(p, hazard)
-            elif id(hazard) in p.skills.near:
-                p.skills.near[id(hazard)]["inside"] = False
-
-    def _mark_near(self, p, hazard):
-        record = p.skills.near.setdefault(id(hazard), {"hazard": hazard, "seen": self.elapsed,
-            "invalid": p.skills.damaged_at >= self.elapsed - 1e-9,
-            "awarded": False})
-        record["seen"] = self.elapsed
-        record["inside"] = True
-
-    def _observe_class_ray(self, hazard, start, end, fraction=1.0, previous=None):
-        previous = previous if previous is not None else getattr(self, "_previous_flies", {})
-        dx, dy = end[0] - start[0], (end[1] - start[1]) * 2
-        length2 = dx * dx + dy * dy
-        for p in self.alive():
-            if p.class_id != "ace" or not p.connected:
-                continue
-            px, py = previous.get(p.id, (p.x, p.y))
-            x = px + (p.x - px) * fraction + 3 - start[0]
-            y = (py + (p.y - py) * fraction + 2 - start[1]) * 2
-            t = max(0, min(1, (x * dx + y * dy) / length2)) if length2 else 0
-            if math.hypot(x - dx * t, y - dy * t) <= 9:
-                self._mark_near(p, hazard)
-            elif id(hazard) in p.skills.near:
-                p.skills.near[id(hazard)]["inside"] = False
-
     def _tick_classes(self):
-        active = {id(o) for o in [*self.arrows, *self.turnstiles, *self.questions, *self.flying_keyboards, *self.torpedoes]}
-        active.update(id(o) for o in (self._tongue_hazard, self._book_hazard, self._bruno_hazard, self._mentor_hazard, self._mouth_hazard))
         for p in self.alive():
             s = p.skills
             if p.class_id == "armored" and not s.chitin and self.elapsed + 1e-9 >= s.chitin_at:
                 s.chitin = True
             if p.class_id == "queen" and self.elapsed + 1e-9 >= s.brood_at:
                 count = 1 + math.floor(max(0, self.elapsed - s.brood_at) / 3)
-                s.brood = min(7, s.brood + count)
+                s.brood = min(BROOD_LIMIT, s.brood + count)
                 s.brood_at += count * 3
-            for key, record in list(s.near.items()):
-                if not record["inside"] or record["seen"] < self.elapsed - 1e-9 or key not in active:
-                    if not record["invalid"] and not record["awarded"]:
-                        record["awarded"] = True
-                        s.haste_until = self.elapsed + 3
-                        p.next_attack_at = min(p.next_attack_at, self.elapsed + self._class_attack_cooldown(p))
-                    if key not in active:
-                        del s.near[key]
 
     def _class_absorbs(self, p):
         s = p.skills
@@ -252,8 +211,6 @@ class FlyClassRules:
         else:
             return False
         s.chitin_at = self.elapsed + 10
-        for record in s.near.values():
-            record["invalid"] = True
         return True
 
     def _class_snapshot(self, p):
@@ -261,11 +218,11 @@ class FlyClassRules:
         remaining = lambda until: round(max(0, until - self.elapsed), 3)
         usable = self.phase in ("playing", "cutscene") and p.alive and p.connected
         if p.class_id == "ace":
-            passive = f"Бонус {remaining(s.haste_until):g}с" if s.haste_until > self.elapsed else "Ждёт пролёта"
+            passive = f"+40% · {remaining(s.haste_until):g}с" if s.haste_until > self.elapsed else "После дэша"
         elif p.class_id == "armored":
             passive = "Готов" if s.chitin else f"{remaining(s.chitin_at):g}с"
         else:
-            passive = f"{s.brood} / 7"
+            passive = f"{s.brood} / {BROOD_LIMIT}"
         return {"passive": passive, "q_cooldown": remaining(s.q_ready), "e_cooldown": remaining(s.e_ready),
                 "q_remaining": remaining(s.q_until) if usable else 0,
                 "e_remaining": remaining(s.e_until) if usable else 0,
