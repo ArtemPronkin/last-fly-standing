@@ -25,7 +25,7 @@ function setup() {
     {id: "queen", name: "Муха-матка", role: "Рой", skills},
     {id: "ace", name: "Муха-ас", role: "Скорость", skills}],
     players: [{id: 1, class_id: "queen", alive: true, connected: true,
-      skills: {passive: "2 / 5", brood: 2, q_cooldown: 0, e_cooldown: 0}}]};
+      skills: {passive: "2 / 3", brood: 2, q_cooldown: 0, e_cooldown: 0}}]};
   const context = vm.createContext({state, myId: 1, aim: {x: 100, y: 30}, $,
     document: {createElement: element, createTextNode: textContent => ({textContent})},
     send: message => {messages.push(message); return true;}});
@@ -79,6 +79,34 @@ test("HUD shows frozen active duration and charges during scenes and resumes con
   assert.equal(t.$("skillQ").disabled, false);
   assert.equal(t.$("skillE").disabled, true);
   assert.equal(t.$("skillE").title, "30 секунд защиты");
+});
+
+test("saving class settings refreshes descriptions and tooltips without changing class", () => {
+  const t = setup(); t.state.phase = "lobby"; t.render();
+  const before = t.$("classDescription").children[0];
+  t.render();
+  assert.equal(t.$("classDescription").children[0], before);
+  t.state.classes[0].skills[0].description = "Максимум 3 спутника, рост каждые 0.5 с";
+  t.render();
+  assert.notEqual(t.$("classDescription").children[0], before);
+  assert.equal(t.$("classDescription").children[0].children[1].textContent, "Максимум 3 спутника, рост каждые 0.5 с");
+  assert.equal(t.$("skillPassive").title, "Максимум 3 спутника, рост каждые 0.5 с");
+  assert.equal(t.$("skillPassive").querySelector(".skill-state").textContent, "2 / 3");
+});
+
+test("queen defense outline uses the room radius with double-height rows", () => {
+  const cells = [];
+  const draw = vm.runInNewContext(html.slice(html.indexOf("function drawClassEffects("),
+    html.indexOf("function drawNuke(")) + ";drawClassEffects", {
+    state: {settings: {queen_swarm_radius: 20}},
+    put: (glyph, x, y) => cells.push([glyph, x, y]), drawEffectLabel() {},
+  });
+  draw({x: 40, y: 20, skills: {defending: true, charges: 9}});
+  assert.equal(cells.length, 48);
+  for (const [glyph, x, y] of cells) {
+    assert.equal(glyph, "·");
+    assert.ok(Math.abs(Math.hypot(x - 42.5, (y - 21.5) * 2) - 20) < 1e-9);
+  }
 });
 
 test("Q and E use physical keys, do not repeat and ignore text fields", () => {

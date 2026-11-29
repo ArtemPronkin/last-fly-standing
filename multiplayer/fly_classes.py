@@ -4,46 +4,95 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-BROOD_LIMIT = 5
-ATTACK_RUN_DURATION = 2.0
-ATTACK_RUN_SPEED = 1.4
+CLASS_LIMITS = {
+    "ace_run_duration": (0.1, 30),
+    "ace_run_attack_bonus": (0, 500),
+    "ace_boost_duration": (0.1, 120),
+    "ace_boost_cooldown": (0.1, 300),
+    "ace_boost_speed_multiplier": (1, 5),
+    "ace_boost_dash_cost_multiplier": (0, 1),
+    "ace_overload_duration": (0.1, 120),
+    "ace_overload_cooldown": (0.1, 300),
+    "ace_overload_attack_multiplier": (1, 10),
+    "ace_overload_hit_extension": (0, 10),
+    "ace_overload_max_duration": (0.1, 300),
+    "armored_chitin_regen": (0.1, 300),
+    "armored_barrier_duration": (0.1, 120),
+    "armored_barrier_cooldown": (0.1, 300),
+    "armored_barrier_radius": (1, 40),
+    "armored_barrier_angle": (5, 360),
+    "armored_rally_duration": (0.1, 120),
+    "armored_rally_cooldown": (0.1, 300),
+    "armored_rally_radius": (1, 100),
+    "queen_brood_max": (1, 10),
+    "queen_brood_initial": (0, 10),
+    "queen_brood_growth_interval": (0.1, 60),
+    "queen_brood_loss": (0, 10),
+    "queen_brood_damage": (0, 100),
+    "queen_focus_duration": (0.1, 120),
+    "queen_focus_cooldown": (0.1, 300),
+    "queen_focus_damage_multiplier": (1, 10),
+    "queen_swarm_duration": (0.1, 120),
+    "queen_swarm_cooldown": (0.1, 300),
+    "queen_swarm_radius": (1, 40),
+    "queen_swarm_charges_per_companion": (1, 20),
+}
+CLASS_INTEGER_FIELDS = {"queen_brood_max", "queen_brood_initial", "queen_brood_loss", "queen_swarm_charges_per_companion"}
+
+SKILL_SETTINGS = {
+    "ace": {"q": "ace_boost", "e": "ace_overload"},
+    "armored": {"q": "armored_barrier", "e": "armored_rally"},
+    "queen": {"q": "queen_focus", "e": "queen_swarm"},
+}
 
 
 CLASSES = {
     "ace": {
         "name": "Муха-ас", "symbol": ">>", "role": "Скорость и риск",
-        "skills": [
-            {"key": "passive", "name": "Боевой заход", "symbol": "~>",
-             "description": "После окончания дэша: скорость стрельбы снарядами +40% на 2 с. Повторный дэш обновляет время. С Перегрузкой действует больший бонус без перемножения."},
-            {"key": "q", "name": "Форсаж", "symbol": ">>", "cooldown": 12, "duration": 4,
-             "description": "4 с: скорость полёта ×1,6, стоимость дэша вдвое меньше. Перезарядка 12 с."},
-            {"key": "e", "name": "Перегрузка", "symbol": "!!", "cooldown": 35, "duration": 4,
-             "description": "4 с: стрельба снарядами ×3. Попадания снарядов продлевают эффект на 0,2 с, максимум до 8 с от применения. Перезарядка 35 с."},
-        ],
+        "skills": [("Боевой заход", "~>"), ("Форсаж", ">>"), ("Перегрузка", "!!")],
     },
     "armored": {
         "name": "Панцирная муха", "symbol": "[]", "role": "Защита команды",
-        "skills": [
-            {"key": "passive", "name": "Хитин", "symbol": "[]",
-             "description": "Полностью поглощает одно попадание. Восстанавливается через 10 с без получения урона или поглощения попадания."},
-            {"key": "q", "name": "Заслон", "symbol": ")", "cooldown": 12, "duration": 5,
-             "description": "5 с: дуга перед мухой в направлении курсора перехватывает снаряды, турникеты и контактные атаки. Лучи проходят насквозь. Перезарядка 12 с."},
-            {"key": "e", "name": "Держимся!", "symbol": "{}", "cooldown": 35, "duration": 8,
-             "description": "На 8 с даёт себе и союзникам в радиусе 25 защиту от одного попадания, включая лучи. Защиты не складываются. Перезарядка 35 с."},
-        ],
+        "skills": [("Хитин", "[]"), ("Заслон", ")"), ("Держимся!", "{}")],
     },
     "queen": {
         "name": "Муха-матка", "symbol": "W", "role": "Рой и огневая мощь",
-        "skills": [
-            {"key": "passive", "name": "Выводок", "symbol": "w",
-             "description": "Начинает с 1 спутником. Каждые 3 с без урона +1, максимум 5. Получение урона снимает ХП и одного спутника. Спутники повторяют обычные выстрелы с уроном 0,5."},
-            {"key": "q", "name": "На цель!", "symbol": ">w", "cooldown": 12, "duration": 6,
-             "description": "6 с: атакующая формация к курсору, урон спутников ×2. Перезарядка 12 с."},
-            {"key": "e", "name": "Защитный рой", "symbol": "(w)", "cooldown": 40, "duration": 30,
-             "description": "Спутники не стреляют и перехватывают снаряды рядом с владельцем. Заряды: 3 × число спутников при применении. Длится до 30 с или до исчерпания зарядов. Перезарядка 40 с."},
-        ],
+        "skills": [("Выводок", "w"), ("На цель!", ">w"), ("Защитный рой", "(w)")],
     },
 }
+
+
+def class_catalog(s):
+    """Descriptions and cast timings always use this room's balance."""
+    descriptions = {
+        "ace": [
+            f"После окончания дэша: частота стрельбы снарядами +{s.ace_run_attack_bonus:g}% на {s.ace_run_duration:g} с. Повторный дэш обновляет время. С Перегрузкой действует больший бонус без перемножения.",
+            f"{s.ace_boost_duration:g} с: скорость полёта ×{s.ace_boost_speed_multiplier:g}, стоимость дэша ×{s.ace_boost_dash_cost_multiplier:g}. Перезарядка {s.ace_boost_cooldown:g} с.",
+            f"{s.ace_overload_duration:g} с: стрельба снарядами ×{s.ace_overload_attack_multiplier:g}. Попадания продлевают эффект на {s.ace_overload_hit_extension:g} с, максимум до {s.ace_overload_max_duration:g} с от применения. Перезарядка {s.ace_overload_cooldown:g} с.",
+        ],
+        "armored": [
+            f"Полностью поглощает одно попадание. Восстанавливается через {s.armored_chitin_regen:g} с без получения урона или поглощения попадания.",
+            f"{s.armored_barrier_duration:g} с: дуга {s.armored_barrier_angle:g}° радиусом {s.armored_barrier_radius:g} к курсору перехватывает снаряды, турникеты и контактные атаки. Лучи проходят насквозь. Перезарядка {s.armored_barrier_cooldown:g} с.",
+            f"На {s.armored_rally_duration:g} с даёт себе и союзникам в радиусе {s.armored_rally_radius:g} защиту от одного попадания, включая лучи. Защиты не складываются. Перезарядка {s.armored_rally_cooldown:g} с.",
+        ],
+        "queen": [
+            f"Спутников в начале: {s.queen_brood_initial}. Каждые {s.queen_brood_growth_interval:g} с без урона +1, максимум {s.queen_brood_max}. При получении урона теряет ХП; потеря спутников: {s.queen_brood_loss}. Спутники повторяют обычные выстрелы с уроном {s.queen_brood_damage:g}.",
+            f"{s.queen_focus_duration:g} с: атакующая формация к курсору, урон спутников ×{s.queen_focus_damage_multiplier:g}. Перезарядка {s.queen_focus_cooldown:g} с.",
+            f"Спутники не стреляют и перехватывают снаряды в радиусе {s.queen_swarm_radius:g}. Заряды: {s.queen_swarm_charges_per_companion} × число спутников при применении. Длится до {s.queen_swarm_duration:g} с или до исчерпания зарядов. Перезарядка {s.queen_swarm_cooldown:g} с.",
+        ],
+    }
+    catalog = []
+    for class_id, hero in CLASSES.items():
+        skills = []
+        for index, (name, symbol) in enumerate(hero["skills"]):
+            key = ("passive", "q", "e")[index]
+            skill = {"key": key, "name": name, "symbol": symbol, "description": descriptions[class_id][index]}
+            if key != "passive":
+                prefix = SKILL_SETTINGS[class_id][key]
+                skill.update(cooldown=getattr(s, prefix + "_cooldown"), duration=getattr(s, prefix + "_duration"))
+            skills.append(skill)
+        catalog.append({**hero, "id": class_id, "skills": skills})
+    return catalog
 
 
 @dataclass
@@ -64,6 +113,10 @@ class ClassState:
 
 
 class FlyClassRules:
+    def _new_class_state(self, at=0.0):
+        return ClassState(brood=self.settings.queen_brood_initial,
+                          brood_at=at + self.settings.queen_brood_growth_interval)
+
     def select_class(self, pid, class_id):
         p = self.players.get(pid)
         if p is None or not p.connected:
@@ -73,7 +126,7 @@ class FlyClassRules:
         if not isinstance(class_id, str) or class_id not in CLASSES:
             return "invalid"
         p.class_id = class_id
-        p.skills = ClassState()
+        p.skills = self._new_class_state(self.elapsed)
         return None
 
     def class_aim(self, pid, x, y):
@@ -103,40 +156,40 @@ class FlyClassRules:
             if any(type(v) not in (int, float) or not 0 <= v <= limit for v, limit in ((x, 200), (y, 60))):
                 return False
             self.class_aim(pid, x, y)  # A cursor on the fly keeps its previous facing.
-        skill = CLASSES[p.class_id]["skills"][1 if key == "q" else 2]
-        setattr(s, key + "_ready", self.elapsed + skill["cooldown"])
-        setattr(s, key + "_until", self.elapsed + skill["duration"])
+        prefix = SKILL_SETTINGS[p.class_id][key]
+        setattr(s, key + "_ready", self.elapsed + getattr(self.settings, prefix + "_cooldown"))
+        setattr(s, key + "_until", self.elapsed + getattr(self.settings, prefix + "_duration"))
         if p.class_id == "ace" and key == "e":
-            s.overload_cap = self.elapsed + 8
+            s.overload_cap = self.elapsed + self.settings.ace_overload_max_duration
             p.next_attack_at = min(p.next_attack_at, self.elapsed + self._class_attack_cooldown(p))
         elif p.class_id == "armored" and key == "e":
             for ally in self.alive():
-                if ally.connected and math.hypot(ally.center[0] - p.center[0], (ally.center[1] - p.center[1]) * 2) <= 25:
+                if ally.connected and math.hypot(ally.center[0] - p.center[0], (ally.center[1] - p.center[1]) * 2) <= self.settings.armored_rally_radius:
                     ally.skills.guard_until = max(ally.skills.guard_until, s.e_until)
         elif p.class_id == "queen" and key == "e":
-            s.charges = 3 * s.brood
+            s.charges = self.settings.queen_swarm_charges_per_companion * s.brood
         return True
 
     def _class_attack_cooldown(self, p):
         speed = 1
         if p.class_id == "ace":
             if p.skills.e_until > self.elapsed + 1e-9:
-                speed = 3
-            elif p.skills.haste_until > self.elapsed + 1e-9:
-                speed = ATTACK_RUN_SPEED
+                speed = self.settings.ace_overload_attack_multiplier
+            if p.skills.haste_until > self.elapsed + 1e-9:
+                speed = max(speed, 1 + self.settings.ace_run_attack_bonus / 100)
         return self.settings.attack_cooldown / speed
 
     def _finish_class_dash(self, p):
         if self.phase == "playing" and p.alive and p.connected and p.class_id == "ace":
-            p.skills.haste_until = self.elapsed + ATTACK_RUN_DURATION
+            p.skills.haste_until = self.elapsed + self.settings.ace_run_duration
             p.next_attack_at = min(p.next_attack_at, self.elapsed + self._class_attack_cooldown(p))
 
     def _class_speed(self, p, at=None):
         at = self.elapsed if at is None else at
-        return self.settings.player_speed * (1.6 if p.class_id == "ace" and p.skills.q_until > max(0, at) + 1e-9 else 1)
+        return self.settings.player_speed * (self.settings.ace_boost_speed_multiplier if p.class_id == "ace" and p.skills.q_until > max(0, at) + 1e-9 else 1)
 
     def _class_dash_cost(self, p):
-        return self.settings.dash_cost * (.5 if p.class_id == "ace" and p.skills.q_until > self.elapsed + 1e-9 else 1)
+        return self.settings.dash_cost * (self.settings.ace_boost_dash_cost_multiplier if p.class_id == "ace" and p.skills.q_until > self.elapsed + 1e-9 else 1)
 
     def _queen_defending(self, p, at=None):
         return (p.class_id == "queen" and p.skills.charges > 0 and
@@ -165,8 +218,12 @@ class FlyClassRules:
         x, y = position if position is not None else (p.x, p.y)
         angle = math.atan2(p.skills.facing[1], p.skills.facing[0])
         # Rasterize exactly the cells rendered by the client, one row = two columns.
-        return {(math.floor(x + 3 + math.cos(angle - math.pi / 3 + i * math.pi / 36) * 10),
-                 math.floor(y + 2 + math.sin(angle - math.pi / 3 + i * math.pi / 36) * 5)) for i in range(25)}
+        span = math.radians(self.settings.armored_barrier_angle)
+        radius = self.settings.armored_barrier_radius
+        steps = max(1, math.ceil(self.settings.armored_barrier_angle / 5 * radius / 10))
+        return {(math.floor(x + 3 + math.cos(angle - span / 2 + i * span / steps) * radius),
+                 math.floor(y + 2 + math.sin(angle - span / 2 + i * span / steps) * radius / 2))
+                for i in range(steps + 1)}
 
     def _class_intercepts(self, cells, fraction=1.0, previous=None, *, projectile=True, players=None):
         cells = set(cells)
@@ -185,7 +242,7 @@ class FlyClassRules:
                     return True
             if projectile and self._queen_defending(p, at):
                 cx, cy = position[0] + 3, position[1] + 2
-                if any(math.hypot(c + .5 - cx, (r + .5 - cy) * 2) <= 12 for c, r in cells):
+                if any(math.hypot(c + .5 - cx, (r + .5 - cy) * 2) <= self.settings.queen_swarm_radius for c, r in cells):
                     p.skills.charges -= 1
                     if p.skills.charges == 0:
                         p.skills.e_until = self.elapsed
@@ -198,9 +255,10 @@ class FlyClassRules:
             if p.class_id == "armored" and not s.chitin and self.elapsed + 1e-9 >= s.chitin_at:
                 s.chitin = True
             if p.class_id == "queen" and self.elapsed + 1e-9 >= s.brood_at:
-                count = 1 + math.floor(max(0, self.elapsed - s.brood_at) / 3)
-                s.brood = min(BROOD_LIMIT, s.brood + count)
-                s.brood_at += count * 3
+                interval = self.settings.queen_brood_growth_interval
+                count = 1 + math.floor(max(0, self.elapsed - s.brood_at) / interval)
+                s.brood = min(self.settings.queen_brood_max, s.brood + count)
+                s.brood_at += count * interval
 
     def _class_absorbs(self, p):
         s = p.skills
@@ -210,7 +268,7 @@ class FlyClassRules:
             s.chitin = False
         else:
             return False
-        s.chitin_at = self.elapsed + 10
+        s.chitin_at = self.elapsed + self.settings.armored_chitin_regen
         return True
 
     def _class_snapshot(self, p):
@@ -218,11 +276,11 @@ class FlyClassRules:
         remaining = lambda until: round(max(0, until - self.elapsed), 3)
         usable = self.phase in ("playing", "cutscene") and p.alive and p.connected
         if p.class_id == "ace":
-            passive = f"+40% · {remaining(s.haste_until):g}с" if s.haste_until > self.elapsed else "После дэша"
+            passive = f"+{self.settings.ace_run_attack_bonus:g}% · {remaining(s.haste_until):g}с" if s.haste_until > self.elapsed else "После дэша"
         elif p.class_id == "armored":
             passive = "Готов" if s.chitin else f"{remaining(s.chitin_at):g}с"
         else:
-            passive = f"{s.brood} / {BROOD_LIMIT}"
+            passive = f"{s.brood} / {self.settings.queen_brood_max}"
         return {"passive": passive, "q_cooldown": remaining(s.q_ready), "e_cooldown": remaining(s.e_ready),
                 "q_remaining": remaining(s.q_until) if usable else 0,
                 "e_remaining": remaining(s.e_until) if usable else 0,

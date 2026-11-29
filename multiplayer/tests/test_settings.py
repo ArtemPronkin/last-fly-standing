@@ -81,7 +81,42 @@ PICKUP_DEFAULTS = {
     "eye_laser_dps": 10, "eye_laser_duration": 10,
     "nuke_damage_percent": 20,
 }
-DEFAULTS = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | KRIOS_DEFAULTS | {
+CLASS_DEFAULTS = {
+    "ace_run_duration": 2,
+    "ace_run_attack_bonus": 40,
+    "ace_boost_duration": 4,
+    "ace_boost_cooldown": 12,
+    "ace_boost_speed_multiplier": 1.6,
+    "ace_boost_dash_cost_multiplier": 0.5,
+    "ace_overload_duration": 4,
+    "ace_overload_cooldown": 35,
+    "ace_overload_attack_multiplier": 3,
+    "ace_overload_hit_extension": 0.2,
+    "ace_overload_max_duration": 8,
+    "armored_chitin_regen": 10,
+    "armored_barrier_duration": 5,
+    "armored_barrier_cooldown": 12,
+    "armored_barrier_radius": 10,
+    "armored_barrier_angle": 120,
+    "armored_rally_duration": 8,
+    "armored_rally_cooldown": 35,
+    "armored_rally_radius": 25,
+    "queen_brood_max": 3,
+    "queen_brood_initial": 1,
+    "queen_brood_growth_interval": 3,
+    "queen_brood_loss": 1,
+    "queen_brood_damage": 0.5,
+    "queen_focus_duration": 6,
+    "queen_focus_cooldown": 12,
+    "queen_focus_damage_multiplier": 2,
+    "queen_swarm_duration": 30,
+    "queen_swarm_cooldown": 40,
+    "queen_swarm_radius": 12,
+    "queen_swarm_charges_per_companion": 3,
+}
+
+
+DEFAULTS = CLASS_DEFAULTS | ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | KRIOS_DEFAULTS | {
     "boss_type": "waves",
     "wave_boss_hp_growth": 20,
     "mentor_hp": 300,
@@ -122,7 +157,7 @@ DEFAULTS = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | KRIOS_DEFAULTS | {
     "arrow_spawn_multiplier": 2.0,
     "arrow_ramp_seconds": 120,
 }
-CUSTOM = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | KRIOS_DEFAULTS | {
+CUSTOM = CLASS_DEFAULTS | ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | KRIOS_DEFAULTS | {
     "boss_type": "timur",
     "wave_boss_hp_growth": 35,
     "mentor_hp": 500,
@@ -187,6 +222,63 @@ def receive_until(ws, predicate):
         if predicate(message):
             return message
     pytest.fail("Expected WebSocket message was not received")
+
+
+@pytest.mark.parametrize("key", CLASS_DEFAULTS)
+@pytest.mark.parametrize("value", [True, "3", None, -1, 10001, float("nan"), float("inf")])
+def test_invalid_class_setting_is_rejected_atomically(key, value):
+    game = g.Game()
+    host = game.add_player("Host")
+    old = game.settings
+    assert game.update_settings(host.id, {key: value}) == "invalid"
+    assert game.settings is old
+
+
+@pytest.mark.parametrize("values", [
+    {"queen_brood_initial": 4}, {"queen_brood_max": 2, "queen_brood_initial": 3},
+    {"queen_brood_max": 2.5}, {"queen_brood_initial": .5}, {"queen_brood_loss": .5},
+    {"queen_swarm_charges_per_companion": 2.5},
+    {"ace_overload_duration": 9}, {"ace_overload_max_duration": 3},
+])
+def test_class_setting_counts_and_cross_field_constraints(values):
+    with pytest.raises(ValueError):
+        g.RoomSettings().updated(values)
+
+
+def test_class_settings_are_host_only_isolated_and_persist_on_restart():
+    first, second = g.Game(), g.Game()
+    host, guest = first.add_player("Host"), first.add_player("Guest")
+    values = {"queen_brood_max": 4, "queen_brood_initial": 2, "ace_run_attack_bonus": 75}
+    assert first.update_settings(guest.id, values) == "host_only"
+    assert first.update_settings(host.id, values) is None
+    first.select_class(guest.id, "queen")
+    assert guest.skills.brood == 2
+    classes = first.snapshot()["classes"]
+    assert "максимум 4" in classes[2]["skills"][0]["description"]
+    assert "+75%" in classes[0]["skills"][0]["description"]
+    assert "максимум 3" in second.snapshot()["classes"][2]["skills"][0]["description"]
+    first.start(host.id)
+    assert first.update_settings(host.id, values) == "in_progress"
+    first._end_defeat()
+    assert first.update_settings(host.id, {"queen_brood_max": 3}) is None
+    first.start(host.id)
+    assert first.settings.queen_brood_max == 3 and guest.skills.brood == 2
+
+
+def test_class_form_bounds_and_types_match_server_limits():
+    import re
+    from fly_classes import CLASS_LIMITS, CLASS_INTEGER_FIELDS
+
+    html = (Path(__file__).parents[1] / "static" / "index.html").read_text(encoding="utf-8")
+    for key, (low, high) in CLASS_LIMITS.items():
+        control_id = re.search(rf'{key}: "([^"]+)"', html)[1]
+        control = re.search(rf'<input id="{control_id}"[^>]+>', html)[0]
+        assert float(re.search(r'min="([^"]+)"', control)[1]) == low
+        assert float(re.search(r'max="([^"]+)"', control)[1]) == high
+        assert ('step="1"' if key in CLASS_INTEGER_FIELDS else 'step="any"') in control
+    all_keys = set(asdict(g.RoomSettings()))
+    fields = re.search(r'const SETTING_FIELDS = \{(.*?)\n};', html, re.S)[1]
+    assert set(re.findall(r'\b(\w+):', fields, re.M)) == all_keys
 
 
 def test_settings_are_private_to_each_room_and_defaults_stay_unchanged():

@@ -11,11 +11,13 @@ from pickups import Effect, UPGRADES
 from zhukov import TheoryQuestion, FlyingKeyboard
 
 
-def fighting(class_id="ace", boss="timur"):
+def fighting(class_id="ace", boss="timur", **settings):
     game = g.Game(random.Random(81))
     game.settings = g.RoomSettings(boss_type=boss, player_hp=20, boss_hp=10000,
         mentor_hp=10000, zhukov_hp=10000, zhukov_speed=0, mentor_money_rate=0,
         heart_spawn_interval=300, upgrade_spawn_min=300, upgrade_spawn_max=300)
+    if settings:
+        game.settings = game.settings.updated(settings)
     player = game.add_player("Host")
     assert game.select_class(player.id, class_id) is None
     game.start(player.id)
@@ -96,13 +98,13 @@ def test_cursor_on_own_fly_does_not_prevent_skill_cast(class_id):
     assert p.skills.facing == (1, 0)
 
 
-@pytest.mark.parametrize("class_id,damage", [("ace", 1), ("queen", 6)])
+@pytest.mark.parametrize("class_id,damage", [("ace", 1), ("queen", 4)])
 def test_class_projectiles_respect_obstacles_and_only_boss_hits_extend_overload(class_id, damage):
     game, p = fighting(class_id, "zhukov")
     game.man_x, game.man_y = 100, 20
     p.x, p.y = 10, 26
     game.zhukov_obstacles = [{"x": 40, "y": 20, "w": 19, "h": 20, "label": "Skillbox", "style": 0}]
-    p.skills.brood = 5
+    p.skills.brood = 3
     game.use_skill(p.id, "e" if class_id == "ace" else "q", 180, 28)
     before = game.boss_hp
     game.attack(p.id, 180, 28)
@@ -269,14 +271,14 @@ def test_cancelled_dash_does_not_grant_attack_run():
     assert not p.dash_remaining and p.skills.haste_until == 0
 
 
-def test_queen_fully_grown_brood_has_five_companions_and_fifteen_defense_charges():
+def test_queen_fully_grown_brood_has_three_companions_and_nine_defense_charges():
     game, p = fighting("queen")
     game.tick(30)
-    assert p.skills.brood == 5
-    assert len(game._brood_positions(p)) == 5
-    assert game._class_snapshot(p)["passive"] == "5 / 5"
+    assert p.skills.brood == 3
+    assert len(game._brood_positions(p)) == 3
+    assert game._class_snapshot(p)["passive"] == "3 / 3"
     assert game.use_skill(p.id, "e")
-    assert p.skills.charges == 15
+    assert p.skills.charges == 9
 
 
 def test_chitin_blocks_full_hit_consumes_attack_and_regenerates_after_ten_seconds():
@@ -368,13 +370,13 @@ def test_queen_brood_growth_cap_and_damage_removes_hp_and_one_companion():
     game.tick(.01)
     assert p.skills.brood == 2
     game.tick(18)
-    assert p.skills.brood == 5
+    assert p.skills.brood == 3
     game._damage(p, .5, "money")
-    assert p.hp == 19.5 and p.skills.brood == 4
+    assert p.hp == 19.5 and p.skills.brood == 2
     game.tick(2.99)
-    assert p.skills.brood == 4
+    assert p.skills.brood == 2
     game.tick(.01)
-    assert p.skills.brood == 5
+    assert p.skills.brood == 3
     for _ in range(8):
         game._damage(p, .5, "hit")
     assert p.skills.brood == 0 and p.hp == 15.5
@@ -383,12 +385,12 @@ def test_queen_brood_growth_cap_and_damage_removes_hp_and_one_companion():
 
 def test_queen_parallel_owned_normal_shots_formation_and_pickup_weapons():
     game, p = fighting("queen")
-    p.skills.brood = 5
+    p.skills.brood = 3
     game.use_skill(p.id, "q", 100, 42)
     assert game.attack(p.id, 100, 42)
-    assert len(game.balls) == 6
+    assert len(game.balls) == 4
     assert all(b.owner_id == p.id for b in game.balls)
-    assert [b.damage for b in game.balls] == [1] * 6
+    assert [b.damage for b in game.balls] == [1] * 4
     assert len({(b.vx, b.vy) for b in game.balls}) == 1
     game.balls.clear()
     p.next_attack_at = 0
@@ -410,7 +412,7 @@ def test_queen_defense_counts_whole_projectiles_and_ends_on_charges_or_thirty_se
     assert p.hp == p.max_hp
     p.skills.e_ready = 0
     game.use_skill(p.id, "e")
-    p.skills.brood = 5
+    p.skills.brood = 3
     assert p.skills.charges == 6  # New brood does not refill this cast.
     game.tick(30)
     assert not game._queen_defending(p)
@@ -435,15 +437,148 @@ def test_removed_items_have_no_settings_or_drop_catalog_entries():
     assert not any(key.startswith(("shield_", "swarm_")) for key in snapshot["settings"])
 
 
+@pytest.mark.parametrize("class_id,key,prefix", [
+    ("ace", "q", "ace_boost"), ("ace", "e", "ace_overload"),
+    ("armored", "q", "armored_barrier"), ("armored", "e", "armored_rally"),
+    ("queen", "q", "queen_focus"), ("queen", "e", "queen_swarm"),
+])
+def test_configured_skill_duration_cooldown_and_catalog(class_id, key, prefix):
+    game, p = fighting(class_id, **{prefix + "_duration": .5, prefix + "_cooldown": 2})
+    assert game.use_skill(p.id, key)
+    assert getattr(p.skills, key + "_until") == .5
+    assert getattr(p.skills, key + "_ready") == 2
+    game.tick(.5)
+    assert game._class_snapshot(p)[key + "_remaining"] == 0
+    assert not game.use_skill(p.id, key)
+    game.tick(1.5)
+    assert game.use_skill(p.id, key)
+    hero = next(c for c in game.snapshot()["classes"] if c["id"] == class_id)
+    skill = next(s for s in hero["skills"] if s["key"] == key)
+    assert skill["duration"] == .5 and skill["cooldown"] == 2
+    assert "0.5" in skill["description"] and "2 с" in skill["description"]
+
+
+def test_configured_ace_passive_can_exceed_overload_and_boost_uses_room_values():
+    game, p = fighting(ace_run_duration=1, ace_run_attack_bonus=300,
+        ace_overload_attack_multiplier=2, ace_boost_speed_multiplier=2.5,
+        ace_boost_dash_cost_multiplier=.2)
+    game.use_skill(p.id, "q")
+    assert game._class_speed(p) == 38 * 2.5
+    assert game._class_dash_cost(p) == 10
+    game.dash(p.id)
+    game.tick(.5)
+    assert p.skills.haste_until == 1.5
+    game.use_skill(p.id, "e")
+    assert game._class_attack_cooldown(p) == .5 / 4
+    assert game._class_snapshot(p)["passive"] == "+300% · 1с"
+    game.tick(1)
+    assert game._class_attack_cooldown(p) == .5 / 2
+
+
+def test_configured_overload_hit_extension_and_cap():
+    game, p = fighting(ace_overload_duration=1, ace_overload_hit_extension=.75,
+                       ace_overload_max_duration=2)
+    game.use_skill(p.id, "e")
+    for expected in (1.75, 2, 2):
+        game.balls = [g.Ball(game.man_x + 2, game.man_y + 2, 1, 0, p.color, p.id, overload=True)]
+        game._move_balls(0)
+        assert p.skills.e_until == expected
+
+
+def test_configured_chitin_timer_and_rally_screen_distance():
+    game, p = fighting("armored", armored_chitin_regen=.75, armored_rally_radius=6)
+    inside, outside = game.add_player("Inside"), game.add_player("Outside")
+    inside.alive = outside.alive = True
+    inside.x = outside.x = p.x
+    inside.y, outside.y = p.y + 3, p.y + 4
+    game.use_skill(p.id, "e")
+    assert inside.skills.guard_until == 8 and outside.skills.guard_until == 0
+    game._damage(p, 1, "guard")
+    game._damage(p, 1, "chitin")
+    game.tick(.5)
+    assert not p.skills.chitin
+    game._damage(p, 1, "damage restarts timer")
+    game.tick(.749)
+    assert not p.skills.chitin
+    game.tick(.001)
+    assert p.skills.chitin
+
+
+def test_configured_barrier_radius_and_angle_are_used_by_turnstile_culling():
+    game, p = fighting("armored", armored_barrier_radius=30, armored_barrier_angle=360)
+    game.use_skill(p.id, "q")
+    cells = game._barrier_cells(p)
+    assert (73, 42) in cells and (13, 42) in cells
+    assert game._class_snapshot(p)["barrier"] == sorted(cells)
+    # This gate never approaches the old radius-10 bounds or the owner's body.
+    game.turnstiles = [g.Turnstile(67, 41, 0)]
+    game._move_turnstiles(0, {})
+    assert not game.turnstiles and p.hp == p.max_hp
+
+
+def test_configured_brood_initial_growth_loss_damage_and_wave_reset():
+    game, p = fighting("queen", queen_brood_initial=2, queen_brood_max=4,
+        queen_brood_growth_interval=.5, queen_brood_loss=2, queen_brood_damage=1.25,
+        queen_focus_damage_multiplier=3)
+    assert p.skills.brood == 2
+    game.tick(.499)
+    assert p.skills.brood == 2
+    game.tick(.001)
+    assert p.skills.brood == 3
+    game.tick(3)
+    assert p.skills.brood == 4 and game._class_snapshot(p)["passive"] == "4 / 4"
+    game._damage(p, 1, "hit")
+    assert p.skills.brood == 2
+    game.tick(.499)
+    assert p.skills.brood == 2
+    game.tick(.001)
+    assert p.skills.brood == 3
+    game.attack(p.id, 100, 42)
+    assert [b.damage for b in game.balls] == [1, 1.25, 1.25, 1.25]
+    game.balls.clear()
+    p.next_attack_at = 0
+    game.use_skill(p.id, "q")
+    game.attack(p.id, 100, 42)
+    assert [b.damage for b in game.balls] == [1, 3.75, 3.75, 3.75]
+    game._begin_wave()
+    assert p.skills.brood == 2 and p.skills.brood_at == .5
+
+
+def test_zero_initial_brood_grows_and_custom_defense_radius_and_charges():
+    game, p = fighting("queen", queen_brood_initial=0, queen_brood_growth_interval=.5,
+                       queen_swarm_radius=16, queen_swarm_charges_per_companion=4)
+    assert p.skills.brood == 0 and not game.use_skill(p.id, "e")
+    game.tick(1)
+    assert p.skills.brood == 2
+    assert game.use_skill(p.id, "e") and p.skills.charges == 8
+    assert not game._class_intercepts([(60, 42)])
+    assert game._class_intercepts([(58, 42)]) and p.skills.charges == 7
+
+
+def test_revive_uses_configured_initial_brood_and_passive_timers():
+    game, p = fighting("queen", queen_brood_initial=2, queen_brood_growth_interval=.7,
+                       armored_chitin_regen=2)
+    ally = game.add_player("Medic")
+    ally.alive = True
+    game.use_skill(p.id, "e")
+    ready = p.skills.e_ready
+    game._eliminate(p, "out")
+    game.elapsed = 5
+    assert UPGRADES["revive"].collect(game, ally)
+    assert p.skills.brood == 2 and p.skills.brood_at == 5.7
+    assert not p.skills.chitin and p.skills.chitin_at == 7
+    assert not p.skills.e_until and not p.skills.charges and p.skills.e_ready == ready
+
+
 def test_companion_hits_credit_owner_and_transition_discards_remaining_shots():
     game, p = fighting("queen")
     p.x, p.y = 10, game.man_y + 6
-    p.skills.brood = 5
+    p.skills.brood = 3
     game.use_skill(p.id, "q", 150, p.center[1])
     game.attack(p.id, 150, p.center[1])
     before = game.boss_hp
     game._move_balls(2)
-    assert before - game.boss_hp == p.damage_dealt == 6
+    assert before - game.boss_hp == p.damage_dealt == 4
     p.next_attack_at = 0
     game.boss_hp = 5001
     game.attack(p.id, 150, p.center[1])

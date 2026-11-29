@@ -304,6 +304,9 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <button type="button" id="settingsTab-general" role="tab" aria-controls="settingsPanel-general" aria-selected="true" tabindex="0" data-settings-tab="general">Общие</button>
                 <button type="button" id="settingsTab-players" role="tab" aria-controls="settingsPanel-players" aria-selected="false" tabindex="-1" data-settings-tab="players">Игроки</button>
                 <button type="button" id="settingsTab-dash" role="tab" aria-controls="settingsPanel-dash" aria-selected="false" tabindex="-1" data-settings-tab="dash">Стамина и дэш</button>
+                <button type="button" id="settingsTab-ace" role="tab" aria-controls="settingsPanel-ace" aria-selected="false" tabindex="-1" data-settings-tab="ace">Муха-ас</button>
+                <button type="button" id="settingsTab-armored" role="tab" aria-controls="settingsPanel-armored" aria-selected="false" tabindex="-1" data-settings-tab="armored">Панцирная муха</button>
+                <button type="button" id="settingsTab-queen" role="tab" aria-controls="settingsPanel-queen" aria-selected="false" tabindex="-1" data-settings-tab="queen">Муха-матка</button>
                 <button type="button" id="settingsTab-pickups" role="tab" aria-controls="settingsPanel-pickups" aria-selected="false" tabindex="-1" data-settings-tab="pickups">Предметы и улучшения</button>
                 <button type="button" id="settingsTab-offense" role="tab" aria-controls="settingsPanel-offense" aria-selected="false" tabindex="-1" data-settings-tab="offense">Поджигатель</button>
                 <button type="button" id="settingsTab-electric" role="tab" aria-controls="settingsPanel-electric" aria-selected="false" tabindex="-1" data-settings-tab="electric">Цепная молния</button>
@@ -322,6 +325,9 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <option value="general">Общие</option>
                 <option value="players">Игроки</option>
                 <option value="dash">Стамина и дэш</option>
+                <option value="ace">Муха-ас</option>
+                <option value="armored">Панцирная муха</option>
+                <option value="queen">Муха-матка</option>
                 <option value="pickups">Предметы и улучшения</option>
                 <option value="offense">Поджигатель</option>
                 <option value="electric">Цепная молния</option>
@@ -337,6 +343,49 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <option value="turnstiles">Турникеты</option>
               </select></label>
               <div id="settingsContent">
+            <fieldset id="settingsPanel-ace" role="tabpanel" aria-labelledby="settingsTab-ace" data-settings-category="ace" hidden>
+              <legend>Муха-ас</legend>
+              <label for="settingAceRunDuration">Боевой заход: длительность (с)<input id="settingAceRunDuration" type="number" min="0.1" max="30" step="any" required></label>
+              <label for="settingAceRunAttackBonus">Боевой заход: бонус частоты стрельбы (%)<input id="settingAceRunAttackBonus" type="number" min="0" max="500" step="any" required></label>
+              <label for="settingAceBoostDuration">Форсаж: длительность (с)<input id="settingAceBoostDuration" type="number" min="0.1" max="120" step="any" required></label>
+              <label for="settingAceBoostCooldown">Форсаж: перезарядка (с)<input id="settingAceBoostCooldown" type="number" min="0.1" max="300" step="any" required></label>
+              <label for="settingAceBoostSpeedMultiplier">Форсаж: множитель скорости полёта<input id="settingAceBoostSpeedMultiplier" type="number" min="1" max="5" step="any" required></label>
+              <label for="settingAceBoostDashCostMultiplier">Форсаж: множитель стоимости дэша<input id="settingAceBoostDashCostMultiplier" type="number" min="0" max="1" step="any" required></label>
+              <label for="settingAceOverloadDuration">Перегрузка: начальная длительность (с)<input id="settingAceOverloadDuration" type="number" min="0.1" max="120" step="any" required></label>
+              <label for="settingAceOverloadCooldown">Перегрузка: перезарядка (с)<input id="settingAceOverloadCooldown" type="number" min="0.1" max="300" step="any" required></label>
+              <label for="settingAceOverloadAttackMultiplier">Перегрузка: множитель частоты стрельбы<input id="settingAceOverloadAttackMultiplier" type="number" min="1" max="10" step="any" required></label>
+              <label for="settingAceOverloadHitExtension">Перегрузка: продление за попадание (с)<input id="settingAceOverloadHitExtension" type="number" min="0" max="10" step="any" required></label>
+              <label for="settingAceOverloadMaxDuration">Перегрузка: предел от применения (с)<input id="settingAceOverloadMaxDuration" type="number" min="0.1" max="300" step="any" required></label>
+              <p>Предел Перегрузки должен быть не меньше начальной длительности. Бонусы стрельбы не перемножаются: действует больший.</p>
+            </fieldset>
+            <fieldset id="settingsPanel-armored" role="tabpanel" aria-labelledby="settingsTab-armored" data-settings-category="armored" hidden>
+              <legend>Панцирная муха</legend>
+              <label for="settingArmoredChitinRegen">Хитин: восстановление без попаданий (с)<input id="settingArmoredChitinRegen" type="number" min="0.1" max="300" step="any" required></label>
+              <label for="settingArmoredBarrierDuration">Заслон: длительность (с)<input id="settingArmoredBarrierDuration" type="number" min="0.1" max="120" step="any" required></label>
+              <label for="settingArmoredBarrierCooldown">Заслон: перезарядка (с)<input id="settingArmoredBarrierCooldown" type="number" min="0.1" max="300" step="any" required></label>
+              <label for="settingArmoredBarrierRadius">Заслон: радиус (ед.)<input id="settingArmoredBarrierRadius" type="number" min="1" max="40" step="any" required></label>
+              <label for="settingArmoredBarrierAngle">Заслон: угол дуги (°)<input id="settingArmoredBarrierAngle" type="number" min="5" max="360" step="any" required></label>
+              <label for="settingArmoredRallyDuration">Держимся!: длительность защиты (с)<input id="settingArmoredRallyDuration" type="number" min="0.1" max="120" step="any" required></label>
+              <label for="settingArmoredRallyCooldown">Держимся!: перезарядка (с)<input id="settingArmoredRallyCooldown" type="number" min="0.1" max="300" step="any" required></label>
+              <label for="settingArmoredRallyRadius">Держимся!: радиус выдачи защиты (ед.)<input id="settingArmoredRallyRadius" type="number" min="1" max="100" step="any" required></label>
+              <p>Заслон не останавливает лучи. Держимся! защищает от одного попадания; дальность проверяется при применении.</p>
+            </fieldset>
+            <fieldset id="settingsPanel-queen" role="tabpanel" aria-labelledby="settingsTab-queen" data-settings-category="queen" hidden>
+              <legend>Муха-матка</legend>
+              <label for="settingQueenBroodMax">Выводок: максимум спутников<input id="settingQueenBroodMax" type="number" min="1" max="10" step="1" required></label>
+              <label for="settingQueenBroodInitial">Выводок: спутников в начале волны / после реанимации<input id="settingQueenBroodInitial" type="number" min="0" max="10" step="1" required></label>
+              <label for="settingQueenBroodGrowthInterval">Выводок: время без урона до нового спутника (с)<input id="settingQueenBroodGrowthInterval" type="number" min="0.1" max="60" step="any" required></label>
+              <label for="settingQueenBroodLoss">Выводок: потеря спутников при уроне<input id="settingQueenBroodLoss" type="number" min="0" max="10" step="1" required></label>
+              <label for="settingQueenBroodDamage">Выводок: урон снаряда спутника<input id="settingQueenBroodDamage" type="number" min="0" max="100" step="any" required></label>
+              <label for="settingQueenFocusDuration">На цель!: длительность (с)<input id="settingQueenFocusDuration" type="number" min="0.1" max="120" step="any" required></label>
+              <label for="settingQueenFocusCooldown">На цель!: перезарядка (с)<input id="settingQueenFocusCooldown" type="number" min="0.1" max="300" step="any" required></label>
+              <label for="settingQueenFocusDamageMultiplier">На цель!: множитель урона спутников<input id="settingQueenFocusDamageMultiplier" type="number" min="1" max="10" step="any" required></label>
+              <label for="settingQueenSwarmDuration">Защитный рой: длительность (с)<input id="settingQueenSwarmDuration" type="number" min="0.1" max="120" step="any" required></label>
+              <label for="settingQueenSwarmCooldown">Защитный рой: перезарядка (с)<input id="settingQueenSwarmCooldown" type="number" min="0.1" max="300" step="any" required></label>
+              <label for="settingQueenSwarmRadius">Защитный рой: радиус перехвата (ед.)<input id="settingQueenSwarmRadius" type="number" min="1" max="40" step="any" required></label>
+              <label for="settingQueenSwarmChargesPerCompanion">Защитный рой: зарядов за спутника<input id="settingQueenSwarmChargesPerCompanion" type="number" min="1" max="20" step="1" required></label>
+              <p>Начальное число спутников не должно превышать максимум. Радиус указан в экранных единицах; одна строка равна двум столбцам.</p>
+            </fieldset>
             <fieldset id="settingsPanel-general" role="tabpanel" aria-labelledby="settingsTab-general" data-settings-category="general">
               <legend>Режим игры</legend>
               <label for="settingBossType">Режим<select id="settingBossType"><option value="waves">Бесконечные волны</option></select></label>
@@ -857,6 +906,37 @@ let sentDx = 0, sentDy = 0;
 let nextAttackAt = 0;
 let settingsPending = false;
 const SETTING_FIELDS = {
+  ace_run_duration: "settingAceRunDuration",
+  ace_run_attack_bonus: "settingAceRunAttackBonus",
+  ace_boost_duration: "settingAceBoostDuration",
+  ace_boost_cooldown: "settingAceBoostCooldown",
+  ace_boost_speed_multiplier: "settingAceBoostSpeedMultiplier",
+  ace_boost_dash_cost_multiplier: "settingAceBoostDashCostMultiplier",
+  ace_overload_duration: "settingAceOverloadDuration",
+  ace_overload_cooldown: "settingAceOverloadCooldown",
+  ace_overload_attack_multiplier: "settingAceOverloadAttackMultiplier",
+  ace_overload_hit_extension: "settingAceOverloadHitExtension",
+  ace_overload_max_duration: "settingAceOverloadMaxDuration",
+  armored_chitin_regen: "settingArmoredChitinRegen",
+  armored_barrier_duration: "settingArmoredBarrierDuration",
+  armored_barrier_cooldown: "settingArmoredBarrierCooldown",
+  armored_barrier_radius: "settingArmoredBarrierRadius",
+  armored_barrier_angle: "settingArmoredBarrierAngle",
+  armored_rally_duration: "settingArmoredRallyDuration",
+  armored_rally_cooldown: "settingArmoredRallyCooldown",
+  armored_rally_radius: "settingArmoredRallyRadius",
+  queen_brood_max: "settingQueenBroodMax",
+  queen_brood_initial: "settingQueenBroodInitial",
+  queen_brood_growth_interval: "settingQueenBroodGrowthInterval",
+  queen_brood_loss: "settingQueenBroodLoss",
+  queen_brood_damage: "settingQueenBroodDamage",
+  queen_focus_duration: "settingQueenFocusDuration",
+  queen_focus_cooldown: "settingQueenFocusCooldown",
+  queen_focus_damage_multiplier: "settingQueenFocusDamageMultiplier",
+  queen_swarm_duration: "settingQueenSwarmDuration",
+  queen_swarm_cooldown: "settingQueenSwarmCooldown",
+  queen_swarm_radius: "settingQueenSwarmRadius",
+  queen_swarm_charges_per_companion: "settingQueenSwarmChargesPerCompanion",
   eye_laser_damage_wave_multiplier: "settingEyeLaserDamageWaveMultiplier",
   fire_damage_wave_multiplier: "settingFireDamageWaveMultiplier",
   burn_damage_wave_multiplier: "settingBurnDamageWaveMultiplier",
@@ -1387,8 +1467,9 @@ function updateClassUi(me) {
     button.disabled = !editable;
     button.setAttribute("aria-pressed", String(button.dataset.classId === hero.id));
   }
-  if ($("classDescription").dataset.classId !== hero.id) {
-    $("classDescription").dataset.classId = hero.id;
+  const descriptionKey = hero.id + JSON.stringify(hero.skills);
+  if ($("classDescription").dataset.descriptionKey !== descriptionKey) {
+    $("classDescription").dataset.descriptionKey = descriptionKey;
     $("classDescription").replaceChildren(...hero.skills.map(skill => {
       const p = document.createElement("p"), strong = document.createElement("strong");
       strong.textContent = `${skill.key === "passive" ? "Пассивно" : skill.key.toUpperCase()} · ${skill.name}. `;
@@ -1672,6 +1753,7 @@ function updateUi() {
   $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent += ` · 💸 Радиус ${config.mentor_money_radius} ед., ${config.mentor_money_rate} 💸/с на игрока, −½ сердца за 💸 (0 💸/с — выключено)`;
   $("settingsSummary").textContent += ` · Сердечко живёт ${config.heart_lifetime}с · Огонь ${config.fire_duration}с, снаряд ${config.fire_damage}, горение ${config.burn_dps}/с на ${config.burn_duration}с · Молния ${config.lightning_duration}с, ${config.lightning_dps}/с, разряд ${config.lightning_chain_damage} каждые ${config.lightning_chain_interval}с в радиусе ${config.lightning_chain_radius} · Облако ${config.healing_cloud_duration}с, ${config.healing_cloud_regen} ХП/с, радиус ${config.healing_cloud_radius} · Время ${config.time_slow_duration}с, −${config.time_slow_percent}% · Кофе ${config.coffee_duration}с, +${config.coffee_regen_bonus}% регена · Реанимация ${config.revive_hp} ХП, вес ${config.revive_drop_weight} · Мороз ${config.cryo_duration}с, ${config.cryo_dps}/с, −${config.cryo_slow_percent}% на ${config.cryo_slow_duration}с`;
+  $("settingsSummary").textContent += ` · Классы: Боевой заход +${config.ace_run_attack_bonus}% на ${config.ace_run_duration}с · Хитин ${config.armored_chitin_regen}с · Матка до ${config.queen_brood_max} спутников, +1 каждые ${config.queen_brood_growth_interval}с`;
   $("settingsSummary").textContent += " · Рост по волнам: " + [["Лазеры игрока", config.eye_laser_damage_wave_multiplier],["Огненный снаряд", config.fire_damage_wave_multiplier],["Горение", config.burn_damage_wave_multiplier],["Молния", config.lightning_damage_wave_multiplier],["Разряд молнии", config.lightning_chain_damage_wave_multiplier],["Криолятор", config.cryo_damage_wave_multiplier],["Ядерка", config.nuke_damage_wave_multiplier],["Сердечки", config.heart_heal_wave_multiplier],["Лечебное облако", config.healing_cloud_heal_wave_multiplier],["Реанимация", config.revive_heal_wave_multiplier],["Стрелы", config.arrow_damage_wave_multiplier],["Язык", config.tongue_damage_wave_multiplier],["Укус", config.mouth_damage_wave_multiplier],["Лазеры Bruno", config.laser_damage_wave_multiplier],["Турникеты", config.turnstile_damage_wave_multiplier],["Лучи IT MENTOR", config.mentor_beam_damage_wave_multiplier],["Торпеды IT MENTOR", config.mentor_torpedo_damage_wave_multiplier],["Высасывание денег", config.mentor_money_damage_wave_multiplier],["Методичка", config.zhukov_book_damage_wave_multiplier],["Вопросы Java", config.zhukov_question_damage_wave_multiplier],["Клавиатура", config.zhukov_keyboard_damage_wave_multiplier]].map(([label, value]) => label + " ×" + value).join(", ");
   if (showPanel) {
     const defeated = state.phase === "round_over";
@@ -2326,7 +2408,7 @@ function drawClassEffects(player) {
   if (s.defending) {
     for (let i = 0; i < 48; i++) {
       const angle = i * Math.PI / 24;
-      put("·", player.x + 2.5 + Math.cos(angle) * 12, player.y + 1.5 + Math.sin(angle) * 6, "#c4b5fd");
+      put("·", player.x + 2.5 + Math.cos(angle) * state.settings.queen_swarm_radius, player.y + 1.5 + Math.sin(angle) * state.settings.queen_swarm_radius / 2, "#c4b5fd");
     }
     drawEffectLabel(s.charges + " зарядов", player.x + 3, player.y + 6);
   }
