@@ -259,6 +259,10 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <button type="button" id="settingsTab-players" role="tab" aria-controls="settingsPanel-players" aria-selected="false" tabindex="-1" data-settings-tab="players">Игроки</button>
                 <button type="button" id="settingsTab-dash" role="tab" aria-controls="settingsPanel-dash" aria-selected="false" tabindex="-1" data-settings-tab="dash">Стамина и дэш</button>
                 <button type="button" id="settingsTab-pickups" role="tab" aria-controls="settingsPanel-pickups" aria-selected="false" tabindex="-1" data-settings-tab="pickups">Предметы и улучшения</button>
+                <button type="button" id="settingsTab-offense" role="tab" aria-controls="settingsPanel-offense" aria-selected="false" tabindex="-1" data-settings-tab="offense">Рой и поджигатель</button>
+                <button type="button" id="settingsTab-electric" role="tab" aria-controls="settingsPanel-electric" aria-selected="false" tabindex="-1" data-settings-tab="electric">Цепная молния</button>
+                <button type="button" id="settingsTab-support" role="tab" aria-controls="settingsPanel-support" aria-selected="false" tabindex="-1" data-settings-tab="support">Лечение, кофе и реанимация</button>
+                <button type="button" id="settingsTab-cold" role="tab" aria-controls="settingsPanel-cold" aria-selected="false" tabindex="-1" data-settings-tab="cold">Замедление и мороз</button>
                 <button type="button" id="settingsTab-timur" role="tab" aria-controls="settingsPanel-timur" aria-selected="false" tabindex="-1" data-settings-tab="timur">Тимур</button>
                 <button type="button" id="settingsTab-bruno" role="tab" aria-controls="settingsPanel-bruno" aria-selected="false" tabindex="-1" data-settings-tab="bruno">Bruno</button>
                 <button type="button" id="settingsTab-zhukov" role="tab" aria-controls="settingsPanel-zhukov" aria-selected="false" tabindex="-1" data-settings-tab="zhukov">Кирилл Жуков</button>
@@ -272,6 +276,10 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <option value="players">Игроки</option>
                 <option value="dash">Стамина и дэш</option>
                 <option value="pickups">Предметы и улучшения</option>
+                <option value="offense">Рой и поджигатель</option>
+                <option value="electric">Цепная молния</option>
+                <option value="support">Лечение, кофе и реанимация</option>
+                <option value="cold">Замедление и мороз</option>
                 <option value="timur">Тимур</option>
                 <option value="bruno">Bruno</option>
                 <option value="zhukov">Кирилл Жуков</option>
@@ -308,15 +316,65 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
             <fieldset id="settingsPanel-pickups" role="tabpanel" aria-labelledby="settingsTab-pickups" data-settings-category="pickups" hidden>
               <legend>❤️ Предметы и улучшения</legend>
               <div class="settings-grid">
+                <label for="settingHeartLifetime">Сердечко лежит на карте (с)<input id="settingHeartLifetime" type="number" min="0.1" max="300" step="any" required></label>
                 <label for="settingHeartInterval">Сердечко каждые (с)<input id="settingHeartInterval" type="number" min="0.1" max="300" step="any" required></label>
                 <label for="settingUpgradeMin">Улучшения: интервал от (с)<input id="settingUpgradeMin" type="number" min="0.1" max="300" step="any" required></label>
                 <label for="settingUpgradeMax">Улучшения: интервал до (с)<input id="settingUpgradeMax" type="number" min="0.1" max="300" step="any" required></label>
                 <label for="settingShieldDuration">🛡️ Длительность щита (с)<input id="settingShieldDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingShieldRadius">Радиус щита (ед.)<input id="settingShieldRadius" type="number" min="1" max="80" step="any" required></label>
                 <label for="settingEyeLaserDps">👁️ Лазеры: урон (ХП/с)<input id="settingEyeLaserDps" type="number" min="0" max="10000" step="any" required></label>
                 <label for="settingEyeLaserDuration">👁️ Длительность лазеров (с)<input id="settingEyeLaserDuration" type="number" min="0.1" max="120" step="any" required></label>
                 <label for="settingNukeDamage">💣 Урон ядерки (% макс. ХП)<input id="settingNukeDamage" type="number" min="0" max="100" step="any" required></label>
               </div>
-              <p style="margin: 10px 0 0; font-size: 12px">❤️ +1 ХП до максимума. 🛡️ Клинки уничтожают стрелы Тимура и вопросы Жукова. 👁️ Удерживайте ЛКМ для луча. 💣 Удар по ближайшему уязвимому боссу. Предметы исчезают через 30 с; повторный подбор обновляет эффект.</p>
+              <p style="margin: 10px 0 0; font-size: 12px">❤️ +1 ХП до максимума. 🛡️ Клинки уничтожают стрелы Тимура и вопросы Жукова. 👁️ Удерживайте ЛКМ для луча. 💣 Удар по ближайшему уязвимому боссу. Сердечки исчезают через заданное время (по умолчанию 3 с), улучшения — через 30 с. Новый тип оружия заменяет предыдущий.</p>
+            </fieldset>
+            <fieldset id="settingsPanel-offense" role="tabpanel" aria-labelledby="settingsTab-offense" data-settings-category="offense" hidden>
+              <legend>Рой и поджигатель</legend>
+              <div class="settings-grid">
+                <label for="settingSwarmDuration">🦟 Длительность роя (с)<input id="settingSwarmDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingSwarmDamageMultiplier">Урон спутников (× основного)<input id="settingSwarmDamageMultiplier" type="number" min="0" max="10" step="any" required></label>
+                <label for="settingFireDuration">🔥 Длительность огненных атак (с)<input id="settingFireDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingFireDamage">Урон огненного снаряда<input id="settingFireDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingBurnDps">Горение (ХП/с)<input id="settingBurnDps" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingBurnDuration">Горение после попадания (с)<input id="settingBurnDuration" type="number" min="0.1" max="60" step="any" required></label>
+              </div>
+              <p style="font-size:12px">Два спутника повторяют выбранное оружие. Огонь заменяет тип атаки и обновляет горение; горение не складывается. Урон снарядов спутников округляется вверх.</p>
+            </fieldset>
+            <fieldset id="settingsPanel-electric" role="tabpanel" aria-labelledby="settingsTab-electric" data-settings-category="electric" hidden>
+              <legend>Цепная молния</legend>
+              <div class="settings-grid">
+                <label for="settingLightningDuration">⚡ Длительность молнии (с)<input id="settingLightningDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingLightningDps">Урон луча (ХП/с)<input id="settingLightningDps" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingLightningChainDamage">Урон дополнительного разряда<input id="settingLightningChainDamage" type="number" min="0" max="10000" step="1" required></label>
+                <label for="settingLightningChainInterval">Пауза между разрядами (с)<input id="settingLightningChainInterval" type="number" min="0.1" max="10" step="any" required></label>
+                <label for="settingLightningChainRadius">Радиус перескока (ед.)<input id="settingLightningChainRadius" type="number" min="1" max="100" step="any" required></label>
+              </div>
+              <p style="font-size:12px">Удерживайте ЛКМ: луч уничтожает стрелы, вопросы и торпеды. В финале дополнительный разряд перескакивает во второго босса в радиусе; до финала усиливает попадание и уничтожает ближайший снаряд.</p>
+            </fieldset>
+            <fieldset id="settingsPanel-support" role="tabpanel" aria-labelledby="settingsTab-support" data-settings-category="support" hidden>
+              <legend>Лечение, кофе и реанимация</legend>
+              <div class="settings-grid">
+                <label for="settingHealingCloudDuration">💚 Длительность облака (с)<input id="settingHealingCloudDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingHealingCloudRadius">Радиус лечебного облака (ед.)<input id="settingHealingCloudRadius" type="number" min="1" max="80" step="any" required></label>
+                <label for="settingHealingCloudRegen">Лечение облаком (ХП/с)<input id="settingHealingCloudRegen" type="number" min="0" max="100" step="any" required></label>
+                <label for="settingCoffeeDuration">☕ Длительность кофе (с)<input id="settingCoffeeDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingCoffeeRegenBonus">Бонус регенерации стамины (%)<input id="settingCoffeeRegenBonus" type="number" min="0" max="1000" step="any" required></label>
+                <label for="settingReviveHp">🩺 ХП после реанимации<input id="settingReviveHp" type="number" min="1" max="10000" step="1" required></label>
+                <label for="settingReviveDropWeight">Вес выпадения реанимации<input id="settingReviveDropWeight" type="number" min="0" max="10" step="any" required></label>
+              </div>
+              <p style="font-size:12px">Облако лечит по половине сердца, исходя из заданной скорости. Несколько облаков не усиливают лечение. Кофе сразу восполняет стамину. Реанимация мгновенная: случайный погибший подключённый союзник с заданными ХП; вес 0 отключает её появление, остальные улучшения имеют вес 1. Больше вес — чаще появляется.</p>
+            </fieldset>
+            <fieldset id="settingsPanel-cold" role="tabpanel" aria-labelledby="settingsTab-cold" data-settings-category="cold" hidden>
+              <legend>Замедление и мороз</legend>
+              <div class="settings-grid">
+                <label for="settingTimeSlowDuration">⏳ Длительность замедления (с)<input id="settingTimeSlowDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingTimeSlowPercent">Замедление времени (%)<input id="settingTimeSlowPercent" type="number" min="0" max="99" step="any" required></label>
+                <label for="settingCryoDuration">❄️ Длительность криолятора (с)<input id="settingCryoDuration" type="number" min="0.1" max="120" step="any" required></label>
+                <label for="settingCryoDps">Урон морозом (ХП/с)<input id="settingCryoDps" type="number" min="0" max="10000" step="any" required></label>
+                <label for="settingCryoSlowPercent">Замедление босса морозом (%)<input id="settingCryoSlowPercent" type="number" min="0" max="99" step="any" required></label>
+                <label for="settingCryoSlowDuration">Холод после последнего попадания (с)<input id="settingCryoSlowDuration" type="number" min="0.1" max="60" step="any" required></label>
+              </div>
+              <p style="font-size:12px">Время замедляет полёт стрел, вопросов и торпед и движение всех боссов; игроки и таймеры атак работают обычно. Мороз замедляет движение поражённого босса. Действует самое сильное замедление.</p>
             </fieldset>
             <fieldset id="settingsPanel-timur" role="tabpanel" aria-labelledby="settingsTab-timur" data-settings-category="timur" hidden>
               <legend>Тимур</legend>
@@ -573,6 +631,32 @@ let sentDx = 0, sentDy = 0;
 let nextAttackAt = 0;
 let settingsPending = false;
 const SETTING_FIELDS = {
+  shield_radius: "settingShieldRadius",
+  heart_lifetime: "settingHeartLifetime",
+  swarm_duration: "settingSwarmDuration",
+  swarm_damage_multiplier: "settingSwarmDamageMultiplier",
+  fire_duration: "settingFireDuration",
+  fire_damage: "settingFireDamage",
+  burn_dps: "settingBurnDps",
+  burn_duration: "settingBurnDuration",
+  lightning_duration: "settingLightningDuration",
+  lightning_dps: "settingLightningDps",
+  lightning_chain_damage: "settingLightningChainDamage",
+  lightning_chain_interval: "settingLightningChainInterval",
+  lightning_chain_radius: "settingLightningChainRadius",
+  healing_cloud_duration: "settingHealingCloudDuration",
+  healing_cloud_radius: "settingHealingCloudRadius",
+  healing_cloud_regen: "settingHealingCloudRegen",
+  coffee_duration: "settingCoffeeDuration",
+  coffee_regen_bonus: "settingCoffeeRegenBonus",
+  revive_hp: "settingReviveHp",
+  revive_drop_weight: "settingReviveDropWeight",
+  time_slow_duration: "settingTimeSlowDuration",
+  time_slow_percent: "settingTimeSlowPercent",
+  cryo_duration: "settingCryoDuration",
+  cryo_dps: "settingCryoDps",
+  cryo_slow_percent: "settingCryoSlowPercent",
+  cryo_slow_duration: "settingCryoSlowDuration",
   heart_spawn_interval: "settingHeartInterval", upgrade_spawn_min: "settingUpgradeMin", upgrade_spawn_max: "settingUpgradeMax",
   shield_duration: "settingShieldDuration", eye_laser_dps: "settingEyeLaserDps",
   eye_laser_duration: "settingEyeLaserDuration", nuke_damage_percent: "settingNukeDamage",
@@ -906,7 +990,7 @@ function attack(target) {
     if (laserIntent) { send({t: "fire", active: false}); laserIntent = false; }
     return;
   }
-  if (me.effects?.some(effect => effect.id === "eye_laser")) {
+  if (me.effects?.some(effect => ["eye_laser", "lightning", "cryo"].includes(effect.id))) {
     if (now >= nextLaserAt && send({t: "fire", active: true, x: target.x, y: target.y})) {
       laserIntent = true;
       nextLaserAt = now + 50;
@@ -926,7 +1010,7 @@ canvas.addEventListener("pointerdown", event => {
   event.preventDefault();
   aim = pointerAim(event, canvas.getBoundingClientRect());
   const me = state?.players.find(p => p.id === myId);
-  if ((event.pointerType === "mouse" || me?.effects?.some(effect => effect.id === "eye_laser")) && state?.phase === "playing" && me?.alive && !$("play").hidden) {
+  if ((event.pointerType === "mouse" || me?.effects?.some(effect => ["eye_laser", "lightning", "cryo"].includes(effect.id))) && state?.phase === "playing" && me?.alive && !$("play").hidden) {
     firePointerId = event.pointerId;
     canvas.setPointerCapture?.(event.pointerId);
   }
@@ -986,10 +1070,10 @@ document.querySelectorAll("#pad button").forEach(button => {
 });
 
 $("startBtn").addEventListener("click", () => send({ t: "start" }));
-$("attackBtn").addEventListener("click", () => { if (!state?.players.find(p => p.id === myId)?.effects?.some(effect => effect.id === "eye_laser")) attack(aim); });
+$("attackBtn").addEventListener("click", () => { if (!state?.players.find(p => p.id === myId)?.effects?.some(effect => ["eye_laser", "lightning", "cryo"].includes(effect.id))) attack(aim); });
 $("attackBtn").addEventListener("pointerdown", event => {
   const me = state?.players.find(p => p.id === myId);
-  if (event.button !== 0 || !me?.effects?.some(effect => effect.id === "eye_laser")) return;
+  if (event.button !== 0 || !me?.effects?.some(effect => ["eye_laser", "lightning", "cryo"].includes(effect.id))) return;
   event.preventDefault();
   firePointerId = event.pointerId;
   $("attackBtn").setPointerCapture?.(event.pointerId);
@@ -1176,6 +1260,7 @@ function updateUi() {
   $("timurHealth").setAttribute("aria-valuemax", state.boss.max_hp);
   document.querySelectorAll("#pad button").forEach(button => { button.disabled = state.phase !== "playing"; });
 
+  if (state.world_effects?.length) $("roundLabel").textContent += state.world_effects.map(effect => ` · ⏳ ${Math.ceil(effect.remaining)}с`).join("");
   const scores = $("scores");
   scores.replaceChildren(...state.players.map(p => {
     const el = document.createElement("span");
@@ -1212,6 +1297,7 @@ function updateUi() {
   if (config.boss_type === "waves") $("settingsSummary").textContent = `Бесконечные волны · Боссы в случайном порядке, без повторов внутри круга · После волны все подключённые игроки оживают с полными ХП и стаминой · Отсчёт перед каждой волной: 3с · ХП боссов × число игроков в начале волны, затем +${config.wave_boss_hp_growth}% за каждую следующую волну · Игрок: ${config.player_hp} HP · Выстрел ${config.attack_cooldown}с`;
   $("settingsSummary").textContent += ` · ❤️ каждые ${config.heart_spawn_interval}с · Улучшения ${config.upgrade_spawn_min}–${config.upgrade_spawn_max}с · 🛡️ ${config.shield_duration}с · 👁️ ${config.eye_laser_dps} ХП/с, ${config.eye_laser_duration}с · 💣 ${config.nuke_damage_percent}% макс. ХП`;
   if (config.boss_type === "mentor") $("settingsSummary").textContent += ` · 💸 Радиус ${config.mentor_money_radius} ед., ${config.mentor_money_rate} 💸/с на игрока, −½ сердца за 💸 (0 💸/с — выключено)`;
+  $("settingsSummary").textContent += ` · Сердечко живёт ${config.heart_lifetime}с · Щит: радиус ${config.shield_radius} · Рой ${config.swarm_duration}с, урон ×${config.swarm_damage_multiplier} · Огонь ${config.fire_duration}с, снаряд ${config.fire_damage}, горение ${config.burn_dps}/с на ${config.burn_duration}с · Молния ${config.lightning_duration}с, ${config.lightning_dps}/с, разряд ${config.lightning_chain_damage} каждые ${config.lightning_chain_interval}с в радиусе ${config.lightning_chain_radius} · Облако ${config.healing_cloud_duration}с, ${config.healing_cloud_regen} ХП/с, радиус ${config.healing_cloud_radius} · Время ${config.time_slow_duration}с, −${config.time_slow_percent}% · Кофе ${config.coffee_duration}с, +${config.coffee_regen_bonus}% регена · Реанимация ${config.revive_hp} ХП, вес ${config.revive_drop_weight} · Мороз ${config.cryo_duration}с, ${config.cryo_dps}/с, −${config.cryo_slow_percent}% на ${config.cryo_slow_duration}с`;
   if (showPanel) {
     const defeated = state.phase === "round_over";
     const over = defeated || state.phase === "match_over";
@@ -1304,7 +1390,7 @@ function drawWritingProps(x, y) {
 }
 function drawBruno(bruno) {
   if (!bruno.active) return;
-  const color = bruno.hit ? "#f87171" : "#c084fc";
+  const color = bruno.hit ? "#f87171" : bruno.frozen ? "#7dd3fc" : bruno.burning ? "#fb923c" : "#c084fc";
   BRUNO.forEach((line, i) => put(line, bruno.x, bruno.y + i, color));
   if (bruno.laser.active) bruno.laser.eyes.forEach(([x, y]) => put("O", x - .5, y - .5, "#fb7185"));
 }
@@ -1312,19 +1398,19 @@ function drawBrunoLasers(bruno) {
   if (!bruno.active || !bruno.laser.active) return;
   drawLaserRays(bruno.laser.eyes.map((eye, i) => [eye, bruno.laser.ends[i]]));
 }
-function drawLaserRays(rays) {
+function drawLaserRays(rays, color = "#f43f5e", core = "#fda4af") {
   ctx.save();
   ctx.beginPath();
   rays.forEach(([[x, y], [tx, ty]]) => {
     ctx.moveTo(x * cw, y * ch);
     ctx.lineTo(tx * cw, ty * ch);
   });
-  ctx.strokeStyle = "#f43f5e";
+  ctx.strokeStyle = color;
   ctx.lineWidth = Math.max(2, cw * .8);
-  ctx.shadowColor = "#ef4444"; ctx.shadowBlur = 8;
+  ctx.shadowColor = color; ctx.shadowBlur = 8;
   ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = "#fda4af";
+  ctx.strokeStyle = core;
   ctx.lineWidth = Math.max(1, cw * .22);
   ctx.stroke();
   ctx.restore();
@@ -1497,6 +1583,7 @@ function drawPickup(item) {
     return;
   }
   ctx.save();
+  if (item.kind === "heart" && item.remaining < 1) ctx.globalAlpha = .35 + item.remaining * .65;
   ctx.font = `${Math.min(cw * 4, ch * 2)}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
   ctx.shadowColor = item.kind === "heart" ? "#ef4444" : "#fbbf24";
   ctx.shadowBlur = 7;
@@ -1569,6 +1656,64 @@ function drawNuke(effect) {
   }
   put("BOOM", Math.max(0, effect.x - 2), effect.y, color);
 }
+function lightningPoints(start, end, time, seed = 0) {
+  const dx = end[0] - start[0], dy = (end[1] - start[1]) * 2;
+  const length = Math.hypot(dx, dy) || 1, steps = Math.max(2, Math.ceil(length / 3));
+  return Array.from({length: steps + 1}, (_, i) => {
+    const t = i / steps, offset = i === 0 || i === steps ? 0 : Math.sin(i * 39.7 + Math.floor(time * 24) + seed) * .7;
+    return [start[0] + dx * t - dy / length * offset, start[1] + dy / 2 * t + dx / length * offset / 2];
+  });
+}
+function drawLightning(rays) {
+  ctx.save();
+  ctx.beginPath();
+  rays.forEach(([start, end], index) => {
+    lightningPoints(start, end, state.effect_time || 0, index * 13).forEach(([x, y], i) => {
+      if (i === 0) ctx.moveTo(x * cw, y * ch); else ctx.lineTo(x * cw, y * ch);
+    });
+  });
+  ctx.shadowColor = "#a78bfa"; ctx.shadowBlur = 12;
+  ctx.strokeStyle = "#818cf8"; ctx.lineWidth = Math.max(2, cw * .8); ctx.stroke();
+  ctx.shadowBlur = 0; ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = Math.max(1, cw * .2); ctx.stroke();
+  ctx.restore();
+}
+function drawWeaponRays(player) {
+  const rays = player.weapon_rays || player.laser_rays || [];
+  if (!rays.length) return;
+  if (player.weapon === "lightning") drawLightning(rays);
+  else if (player.weapon === "cryo") {
+    drawLaserRays(rays, "#38bdf8", "#ecfeff");
+    rays.forEach(([start, end]) => {
+      const distance = Math.hypot(end[0] - start[0], (end[1] - start[1]) * 2);
+      for (let i = 0; i < distance; i += 5) {
+        const t = ((i + (state.effect_time || 0) * 12) % Math.max(1, distance)) / Math.max(1, distance);
+        put("*", start[0] + (end[0] - start[0]) * t - .5, start[1] + (end[1] - start[1]) * t - .5, "#e0f2fe");
+      }
+    });
+  } else drawLaserRays(rays);
+}
+function drawHealingCloud(player) {
+  if (!player.healing_radius) return;
+  const x = player.x + 3, y = player.y + 2, radius = player.healing_radius;
+  ctx.save(); ctx.beginPath();
+  ctx.ellipse(x * cw, y * ch, radius * cw, radius / 2 * ch, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "#22c55e14"; ctx.fill();
+  ctx.strokeStyle = "#4ade8060"; ctx.setLineDash([cw, cw * 2]); ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+  for (let i = 0; i < 4; i++) {
+    const angle = i * Math.PI / 2 + (state.effect_time || 0);
+    put("+", x + Math.cos(angle) * radius * .7, y + Math.sin(angle) * radius / 2 * .7, "#4ade80");
+  }
+}
+function drawCompanions(player) {
+  for (const [x, y] of player.companions || []) {
+    put("\\o/", x - 1.5, y - 1, playerColor(player.color));
+    put("/v\\", x - 1.5, y, playerColor(player.color));
+  }
+}
+function drawFireball(x, y) {
+  ctx.save(); ctx.shadowColor = "#f97316"; ctx.shadowBlur = 12;
+  put("*", x, y, "#fbbf24"); ctx.restore();
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - lastFrame) / 1000); lastFrame = now;
@@ -1576,7 +1721,7 @@ function frame(now) {
   if (!state || $("play").hidden) return;
   $("attackBtn").disabled = state.phase !== "playing" ||
     !state.players.find(p => p.id === myId)?.alive || state.players.find(p => p.id === myId)?.stunned || !aim ||
-    (!state.players.find(p => p.id === myId)?.effects?.some(effect => effect.id === "eye_laser") && now < nextAttackAt);
+    (!state.players.find(p => p.id === myId)?.effects?.some(effect => ["eye_laser", "lightning", "cryo"].includes(effect.id)) && now < nextAttackAt);
   const me = state.players.find(p => p.id === myId);
   $("dashBtn").disabled = state.phase !== "playing" || !me?.alive || me.stunned ||
     me.dashing || me.stamina < state.settings.dash_cost;
@@ -1585,11 +1730,11 @@ function frame(now) {
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
 
   const bossColor = state.boss.absorbing ? (Math.floor(now / 120) % 2 ? "#fb923c" : "#f87171")
-    : state.boss.hp === 0 ? "#64748b" : state.boss.hit ? "#f87171" : "#e7e2d8";
+    : state.boss.hp === 0 ? "#64748b" : state.boss.hit ? "#f87171" : state.boss.frozen ? "#7dd3fc" : state.boss.burning ? "#fb923c" : "#e7e2d8";
   BOSS_RENDERERS[state.boss.type]?.(state, bossColor, now);
   for (const item of state.pickups || []) drawPickup(item);
   for (const effect of state.explosions || []) drawNuke(effect);
-  state.balls.forEach(([x, y, color]) => put("●", x, y, playerColor(color)));
+  state.balls.forEach(([x, y, color, kind]) => kind === "fire" ? drawFireball(x, y) : put("●", x, y, playerColor(color)));
   state.arrows.forEach(([x, y, d]) => {
     const [dx, dy, art] = ARROWS[d];
     for (let i = 0; i < art.length; i++) put(art[i], x - i * dx, y - i * dy, "#fde047");
@@ -1597,6 +1742,8 @@ function frame(now) {
   state.turnstiles.forEach(([x, y, angle]) => {
     turnstileCells(x, y, angle).forEach(([col, row, glyph]) => put(glyph, col, row, "#fb923c"));
   });
+  for (const player of state.players.filter(p => p.alive)) drawHealingCloud(player);
+  if (state.lightning_arcs?.length) drawLightning(state.lightning_arcs.map(arc => [arc.start, arc.end]));
 
   // The server resolves the solid interview boss; render its authoritative position.
   const solidZhukov = state.boss.type === "zhukov" && (state.zhukov?.state === "interview" || state.zhukov?.obstacles?.length);
@@ -1612,7 +1759,8 @@ function frame(now) {
     const col = Math.floor(pos.x), row = Math.floor(pos.y), color = p.dashing ? "#7dd3fc" : p.hit ? "#f87171" : playerColor(p.color);
     FLY.forEach((line, i) => put(line, col, row + i, color));
     if (p.effects?.some(effect => effect.id === "shield")) drawShield(p);
-    if (p.laser_rays?.length) drawLaserRays(p.laser_rays);
+    drawCompanions(p);
+    drawWeaponRays(p);
     if (p.dashing) {
       put("[", Math.max(0, col - 1), row + 1, "#38bdf8");
       put("]", Math.min(W - 1, col + FLY_W), row + 1, "#38bdf8");

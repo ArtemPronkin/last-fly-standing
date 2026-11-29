@@ -57,6 +57,36 @@ test("eye lasers refresh at 20Hz independently of shot cooldown and stop on rele
   assert.equal(t.messages.length, 3);
 });
 
+test("lightning and cryolator use held beam intent and stop on pointer cancellation", () => {
+  for (const kind of ["lightning", "cryo"]) {
+    const t = setup();
+    t.state.players[0].effects = [{id: kind, remaining: 10}];
+    t.events.pointerdown(t.pointer());
+    t.advance(50); t.frame();
+    assert.equal(t.messages.length, 2);
+    assert.equal(t.messages[0].t, "fire");
+    t.keys.pointercancel(t.pointer());
+    assert.equal(t.messages.at(-1).active, false);
+    t.advance(500); t.frame();
+    assert.equal(t.messages.length, 3);
+  }
+});
+
+test("lightning rendering keeps endpoints and jitter inside the interception width", () => {
+  const points = vm.runInNewContext(html.slice(html.indexOf("function lightningPoints("),
+    html.indexOf("function drawLightning(")) + ";lightningPoints");
+  for (const end of [[100, 10], [10, 50], [150, 55]]) {
+    const start = [10, 10], line = points(start, end, 12.5);
+    assert.deepEqual(Array.from(line[0]), start);
+    assert.deepEqual(Array.from(line.at(-1)), end);
+    const dx = end[0] - start[0], dy = (end[1] - start[1]) * 2;
+    for (const [x, y] of line) {
+      const distance = Math.abs(dx * (y - start[1]) * 2 - dy * (x - start[0])) / Math.hypot(dx, dy);
+      assert.ok(distance <= .8);
+    }
+  }
+});
+
 test("touch Fire holds the eye laser and its release click never restarts it", () => {
   const t = setup();
   t.state.players[0].effects = [{id: "eye_laser", remaining: 10}];

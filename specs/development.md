@@ -70,6 +70,7 @@ node --test multiplayer/tests/test_waves_client.cjs
 | Настройки, границы и синхронизация | `test_settings.py` |
 | Категории настроек и проверка скрытого поля | `test_mentor_client.cjs`; браузер на компьютере и узком экране |
 | Предметы, лечение, клинки, DPS луча, ядерка и каталог улучшений | `test_pickups.py`, `test_shooting_client.cjs` |
+| Рой, огонь, молния, облако, кофе, реанимация, время, мороз и трёхсекундные сердечки | `test_upgrade_expansion.py`, `test_shooting_client.cjs` |
 | Ручной повтор после поражения | `test_defeat_menu.py` |
 | Статистика матча, авторство урона, время жизни и общий экран результата | `test_match_results.py`, `test_waves_client.cjs` |
 | Каталог, перемешивание, часы и личная громкость | `test_music.py`, `test_music_client.cjs` |
