@@ -12,7 +12,7 @@ from itertools import count
 from pickups import (PickupSystem, Effect, UPGRADES, PICKUP_RADIUS, FIRE_LEASE,
                      UPGRADE_LIMITS, BEAM_WEAPONS, WEAPON_UPGRADES, WAVE_VALUE_MULTIPLIERS)
 from fly_classes import CLASS_LIMITS, CLASS_INTEGER_FIELDS, ClassState, FlyClassRules, class_catalog
-from progression import ProgressionRules, UPGRADING, BALL_SPEED
+from progression import PlayerSettings, ProgressionRules, UPGRADING, BALL_SPEED
 from encounters import (Encounter, TimurEncounter, MentorEncounter, KriosEncounter,
                         ZhukovEncounter, WaveRotation)
 from zhukov import (ZHUKOV_W, ZHUKOV_H, BOOK_ART, QUESTIONS, ENGLISH_QUESTIONS,
@@ -556,6 +556,7 @@ class Player:
     bonuses: dict[str, int] = field(default_factory=dict)
     reward_offers: dict[str, list[str]] = field(default_factory=dict)
     reward_choices: dict[str, str] = field(default_factory=dict)
+    _settings_cache: PlayerSettings | None = field(default=None, init=False, repr=False, compare=False)
     rewind_history: list[tuple[float, float, float, float]] = field(default_factory=list)
     rewind_until: float = 0
     rewind_count: int = 0
@@ -4420,7 +4421,7 @@ class Game(FlyClassRules, ProgressionRules):
             "players": [{
                 "id": p.id, "name": p.name, "color": p.color,
                 "class_id": p.class_id, "skills": self._class_snapshot(p),
-                "class_info": next(c for c in class_catalog(self._player_settings(p)) if c["id"] == p.class_id),
+                "class_info": self._player_settings(p).classes[p.class_id],
                 "bonuses": dict(p.bonuses), "rewards": self._rewards_snapshot(p),
                 "attack_cooldown": self._class_attack_cooldown(p),
                 "player_speed": self._class_speed(p), "dash_cost": self._class_dash_cost(p),
