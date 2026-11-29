@@ -21,6 +21,17 @@ ZHUKOV_DEFAULTS = {
     "zhukov_question_interval": .8, "zhukov_question_speed": 14,
     "zhukov_question_damage": 1, "zhukov_ricochet_multiplier": 4, "zhukov_keyboard_damage": 1,
 }
+KRIOS_DEFAULTS = {
+    "krios_hp": 300, "krios_speed": 16, "krios_text_interval": 1, "krios_text_speed": 16,
+    "krios_text_damage": 1, "krios_hair_interval": 12, "krios_hair_warning": 1,
+    "krios_hair_duration": 2.2, "krios_hair_speed": 3, "krios_hair_radius": 30,
+    "krios_hair_damage": 1, "krios_drone_interval": 6, "krios_drone_speed": 20,
+    "krios_drone_damage": 1, "krios_ult_interval": 8, "krios_ult_count": 3,
+    "krios_bruno_interval": 12,
+    "krios_frenzy_multiplier": 4, "krios_sword_cooldown": 3,
+    "krios_sword_range": 44, "krios_sword_damage": 1,
+    "krios_sword_warning": .6, "krios_sword_speed": .9,
+}
 PICKUP_DEFAULTS = {
     "eye_laser_damage_wave_multiplier": 1.2,
     "fire_damage_wave_multiplier": 1.2,
@@ -70,7 +81,7 @@ PICKUP_DEFAULTS = {
     "eye_laser_dps": 10, "eye_laser_duration": 10,
     "nuke_damage_percent": 20,
 }
-DEFAULTS = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | {
+DEFAULTS = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | KRIOS_DEFAULTS | {
     "boss_type": "waves",
     "wave_boss_hp_growth": 20,
     "mentor_hp": 300,
@@ -111,7 +122,7 @@ DEFAULTS = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | {
     "arrow_spawn_multiplier": 2.0,
     "arrow_ramp_seconds": 120,
 }
-CUSTOM = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | {
+CUSTOM = ZHUKOV_DEFAULTS | PICKUP_DEFAULTS | KRIOS_DEFAULTS | {
     "boss_type": "timur",
     "wave_boss_hp_growth": 35,
     "mentor_hp": 500,

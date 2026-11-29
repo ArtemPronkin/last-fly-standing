@@ -44,6 +44,7 @@ node --test multiplayer/tests/test_movement_client.cjs
 node --test multiplayer/tests/test_shooting_client.cjs
 node --test multiplayer/tests/test_mentor_client.cjs
 node --test multiplayer/tests/test_zhukov_client.cjs
+node --test multiplayer/tests/test_krios_client.cjs
 node --test multiplayer/tests/test_waves_client.cjs
 node --test multiplayer/tests/test_classes_client.cjs
 ```
@@ -61,6 +62,7 @@ node --test multiplayer/tests/test_classes_client.cjs
 | Прицел мышью/касанием, прямой полёт и блокировка снарядов | `test_shooting.py`, `test_shooting_client.cjs` |
 | Выбор IT MENTOR, лучи, торпеды, пороги ХП и ASCII-анимация | `test_mentor.py`, `test_mentor_client.cjs` |
 | Жуков: методичка, стан, вопросы, лечение и финал | `test_zhukov.py`, `test_zhukov_client.cjs`, `test_shooting_client.cjs` |
+| @krios2146: пять фаз, ульты, снаряды, меч и пресеты | `test_krios.py`, `test_krios_client.cjs` |
 | Настраиваемая скорость и предсказание движения | `test_settings.py`, `test_movement_client.cjs` |
 | HP и укусы | `test_health.py`, `test_mouth.py` |
 | Выбор класса, Q/E, Боевой заход после дэша, хитин, выводок до 5, перехваты и изоляция команд | `test_classes.py`, `test_classes_client.cjs`; браузер: лобби, пауза, возобновление, рестарт и узкий экран |

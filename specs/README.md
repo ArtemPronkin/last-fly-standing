@@ -1,7 +1,7 @@
 # Спецификации проекта
 
 Документы описывают реализацию на 29 ноября 2026 года, включая классы мух, финал с двумя
-боссами и бесконечные волны. Это исходный контекст для дальнейших изменений; обновляй затронутые
+боссами, бесконечные волны и пятифазного `@krios2146`. Это исходный контекст для дальнейших изменений; обновляй затронутые
 разделы при изменении кода. Нереализованные идеи нужно явно помечать отдельно.
 
 | Задача | Что прочитать | Основной код |
@@ -13,6 +13,7 @@
 | Сердечки, лазеры игрока, ядерка и новые улучшения | [pickups.md](pickups.md), [settings.md](settings.md) | `pickups.py`, `UPGRADES`, `Game._damage_boss()` |
 | IT MENTOR, тройные лучи и торпеды | [mentor.md](mentor.md) | `Game._tick_mentor()`, `Torpedo`, клиентский `MENTOR` |
 | Кирилл Жуков, стан, вопросы, смена состояний | [zhukov.md](zhukov.md) | `Game._tick_zhukov()`, `zhukov.py`, `java-core-questions.txt` |
+| @krios2146: пять фаз, ульты, снаряды, меч | [krios.md](krios.md) | `Game._tick_krios()`, `krios.py` |
 | Баланс или настройка комнаты | [settings.md](settings.md) | `RoomSettings`, `SETTING_FIELDS` |
 | Комнаты, WebSocket, snapshot | [architecture.md](architecture.md) | `multiplayer/app.py`, `Game.snapshot()` |
 | Плейлист и локальная музыка | [architecture.md](architecture.md) | `multiplayer/music.py`, `createBattleMusic()`, `music/` |
