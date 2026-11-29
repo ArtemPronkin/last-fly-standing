@@ -121,9 +121,13 @@ class BeamWeapon(Upgrade):
         previous = getattr(game, "_previous_flies", {}).get(player.id, (player.x, player.y))
         bosses = {key: position for key, (_, position, _) in game._boss_shapes().items()}
         old_bosses = getattr(game, "_previous_bosses", bosses)
+        obstacles = [(o["x"], o["y"]) for o in game.zhukov_obstacles]
+        old_obstacles = game._previous_obstacles if len(game._previous_obstacles) == len(obstacles) else obstacles
         travel = math.hypot(player.x - previous[0], (player.y - previous[1]) * 2)
         travel += max(math.hypot(x - old_bosses[key][0], (y - old_bosses[key][1]) * 2)
                       for key, (x, y) in bosses.items())
+        travel += max((math.hypot(x - ox, (y - oy) * 2)
+                       for (ox, oy), (x, y) in zip(old_obstacles, obstacles)), default=0.0)
         samples = max(1, math.ceil(travel * 2))
         exposure = {}
         for index in range(samples):
@@ -133,7 +137,10 @@ class BeamWeapon(Upgrade):
             positions = {key: (old_bosses[key][0] + (x - old_bosses[key][0]) * t,
                                old_bosses[key][1] + (y - old_bosses[key][1]) * t)
                          for key, (x, y) in bosses.items()}
-            for rays, multiplier in game._weapon_ray_groups(player, position, positions, game.elapsed - dt):
+            obstacle_positions = [(ox + (x - ox) * t, oy + (y - oy) * t)
+                                  for (ox, oy), (x, y) in zip(old_obstacles, obstacles)]
+            for rays, multiplier in game._weapon_ray_groups(player, position, positions, game.elapsed - dt,
+                                                            obstacle_positions):
                 targets = dict.fromkeys(target for _, _, target in rays if target)
                 for target in targets:
                     exposure[target] = exposure.get(target, 0.0) + dt / samples / len(targets) * multiplier

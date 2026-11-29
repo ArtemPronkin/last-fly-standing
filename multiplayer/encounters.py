@@ -74,8 +74,10 @@ class ZhukovEncounter(Encounter):
         return True
 
     def step_limit(self, game: Game, step: float) -> float:
-        step = min(step, 1 / 30, max(1e-9, game.zhukov_stage_timer),
-                   max(1e-9, game.zhukov_question_timer))
+        step = min(step, 1 / 30, max(1e-9, game.zhukov_question_timer))
+        if game.zhukov_state == "vu":
+            return game._zhukov_vu_step_limit(step)
+        step = min(step, max(1e-9, game.zhukov_stage_timer))
         return min(step, game.zhukov_book_timer) if game.zhukov_book_timer > 1e-9 else step
 
     def on_hit(self, game: Game) -> None:
