@@ -26,6 +26,11 @@ test("Krios has five phase portraits, a hair layer and a sword label", () => {
   assert.ok(html.includes('bruno.heal'));
   assert.ok(html.includes("KRIOS_HEAL_COLOR"));
   assert.ok(html.includes('"#22c55e"'));
+  assert.ok(html.includes("KRIOS_SHIELD_COLOR"));
+  assert.ok(html.includes("krios.mentor"));
+  assert.ok(html.includes("KRIOS_MENTOR"));
+  assert.ok(html.includes("100$ ОТ СЕРГЕЯ"));
+  assert.ok(html.includes('ult.state === "hop"'));
 });
 
 test("the Krios settings category exposes every network field", () => {
