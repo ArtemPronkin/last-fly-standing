@@ -180,13 +180,14 @@ SWORD_SPIN = 0.6
 ULT_WARNING = 0.45
 JUMP_INTERVAL = 8.0
 JUMP_TIME = .45
+GUITAR_RANGE = 22.0
 
 # name, text catalogs with weights, phase speed multipliers, extra attacks.
 KRIOS_PHASES = {
     1: {
         "name": "ДЖАВИСТ",
-        "ult": "guitars",
-        "ult_name": "ГИТАРЫ",
+        "ult": "guitar",
+        "ult_name": "ГИТАРА",
         "catalogs": (("advice", JAVA_ADVICE, .7), ("quote", DEV_QUOTES, .3)),
         "text_interval": 1.0,
         "text_speed": 1.0,
@@ -239,7 +240,7 @@ KRIOS_PHASES = {
                      ("price", TBILISI_PRICES, 1.0), ("georgian", GEORGIAN_PHRASES, 1.0),
                      ("vim", VIM_SHORTCUTS, 1.0), ("go", GO_ADVICE, 1.0),
                      ("arabic", ARABIC_PHRASES, 1.0)),
-        "text_interval": 1.0,
+        "text_interval": 2.5,
         "text_speed": 1.0,
         "boss_speed": 1.0,
         "drones": False,
@@ -399,3 +400,4 @@ class KriosBruno:
     hit_players: set[int] = field(default_factory=set)
     fired: bool = False
     aim_old: tuple[float, float] = (0.0, 0.0)
+    next_hit: float = 0.0

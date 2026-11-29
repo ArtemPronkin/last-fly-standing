@@ -1812,7 +1812,7 @@ function updateUi() {
         : "Бой на паузе";
     } else if (state.phase === "playing" && me?.alive && !state.feed) {
       const ult = krios.ult || {};
-      const names = {guitars: "ГИТАРЫ", hair: "ВОЛОСЫ", linkedin: "LINKEDIN",
+      const names = {guitar: "ГИТАРА", hair: "ВОЛОСЫ", linkedin: "LINKEDIN",
                      drones: "ГЕРАНЬ-4 / SHAHED", sword: "МЕЧ Z ЛИБЕРАЛОВ"};
       const swordMode = {slash: "удар", sweep: "веер", spin: "вертушка", thrust: "укол"};
       const mode = ult.kind === "sword" && krios.sword
@@ -2315,6 +2315,17 @@ function drawKrios(krios, state, color, now) {
       const top = Math.min(...drone.cells.map(cell => cell[1]));
       put(label, Math.max(0, Math.min(W - label.length, left)), Math.max(0, top - 2), "#fdba74");
     }
+  }
+  for (const explosion of krios.explosions || []) {
+    const radius = 2 + explosion.progress * 5;
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      put("*", explosion.x + Math.cos(angle) * radius,
+          explosion.y + Math.sin(angle) * radius / 2, "#fbbf24");
+    }
+  }
+  if (krios.guitar?.cells?.length) {
+    for (const [x, y, glyph] of krios.guitar.cells) put(glyph, x, y, "#b45309");
   }
   drawKriosSword(krios.sword, boss);
   for (const bruno of krios.brunos || []) {

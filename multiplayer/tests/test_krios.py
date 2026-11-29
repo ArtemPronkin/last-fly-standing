@@ -213,21 +213,20 @@ def test_lightning_destroys_texts_before_damage():
     assert not game.krios_texts and player.hp == 10
 
 
-def test_phase_one_ult_throws_guitars_and_they_damage():
+def test_phase_one_ult_swings_a_guitar_like_a_sword():
     game, (player,) = fighting(krios_text_damage=1, player_hp=10)
     game.krios_phase = 1
-    game.krios_ult_state = "warning"
     game.krios_ult_timer = 0
+    player.x = game.man_x + g.KRIOS_W - 8
+    player.y = game.man_y + 8
     game._prepare_krios_attacks()
-    assert len(game.krios_guitars) == 2
-    guitar = game.krios_guitars[0]
-    assert guitar.cells()
-    assert game.snapshot()["krios"]["guitars"]
-
-    player.x, player.y = 50, 30
-    game.krios_guitars = [KriosGuitar(50, 30, 0, 0, 0, game.elapsed)]
-    game.tick(.01)
-    assert player.hp == 9 and not game.krios_guitars
+    assert game.krios_guitar_state == "warning"
+    assert game.snapshot()["krios"]["guitar"]["cells"]
+    game.tick(.46)
+    assert game.krios_guitar_state == "active"
+    game.tick(.05)
+    assert player.hp < 10
+    assert game.snapshot()["krios"]["ult"]["kind"] == "guitar"
 
 
 def test_phase_two_ult_spins_hair_and_other_phases_do_not():
@@ -236,7 +235,7 @@ def test_phase_two_ult_spins_hair_and_other_phases_do_not():
     game.krios_hair_state = "active"
     game.krios_hair_timer = 1
     game.krios_hair_angle = 0
-    assert game.snapshot()["krios"]["ult"]["kind"] == "guitars"
+    assert game.snapshot()["krios"]["ult"]["kind"] == "guitar"
     assert not game.snapshot()["krios"]["hair"]["cells"]
 
     game.krios_phase = 2
@@ -290,17 +289,6 @@ def test_phase_five_sword_is_long_and_uses_several_attack_modes():
         assert game.snapshot()["krios"]["sword"]["cells"]
 
 
-def test_guitars_are_destroyed_by_lightning():
-    game, (player,) = fighting(krios_text_damage=1, player_hp=10)
-    player.x, player.y = 50, 30
-    player.effects["lightning"] = g.Effect(game.elapsed + 10)
-    player.fire_until = game.elapsed + 10
-    player.fire_aim = (100, 32)
-    game.krios_guitars = [KriosGuitar(60, 32, 0, 0, 0, game.elapsed)]
-    game.tick(.01)
-    assert player.hp == 10 and not game.krios_guitars
-
-
 def test_linkedin_cards_damage_each_player_once():
     game, (player,) = fighting(krios_text_damage=1, player_hp=10)
     player.x, player.y = 50, 30
@@ -320,6 +308,17 @@ def test_drone_is_destroyed_by_lightning_without_damage():
     game.krios_drones = [KriosDrone(60, 32, 0, player.id, game.elapsed)]
     game.tick(.01)
     assert player.hp == 10 and not game.krios_drones
+    assert game.krios_explosions
+
+
+def test_drone_is_destroyed_by_a_normal_shot():
+    game, _ = fighting()
+    game.krios_phase = 4
+    game.krios_drones = [KriosDrone(50, 30, 0, None, game.elapsed)]
+    game.balls = [g.Ball(43, 30, 70, 0, 0)]
+    game.tick(.12)
+    assert not game.krios_drones
+    assert game.krios_explosions
 
 
 def test_krios_jumps_to_a_random_fly():
@@ -344,7 +343,7 @@ def test_krios_body_does_not_block_a_dash():
     assert player.x > game.man_x + g.KRIOS_W
 
 
-def test_phase_five_spawns_four_brunos_one_per_side_and_lasers_hit():
+def test_phase_five_spawns_four_brunos_one_per_edge_and_lasers_hit_krios():
     game, (player,) = fighting(krios_bruno_interval=3, player_hp=10)
     game.krios_phase = 5
     game.krios_bruno_timer = .01
@@ -354,18 +353,14 @@ def test_phase_five_spawns_four_brunos_one_per_side_and_lasers_hit():
     assert len(game.snapshot()["krios"]["brunos"]) == 4
 
     bruno = game.krios_brunos[0]
-    player.x, player.y = 150, 30
-    bruno.x = (g.W - g.BRUNO_W) / 2
-    bruno.y = 9
     bruno.laser_state = "warning"
     bruno.laser_timer = .01
-    bruno.target_id = player.id
-    bruno.aim = (150, 30)
-    bruno.hit_players.clear()
     bruno.fired = True
+    hp = game.boss_hp
     game.tick(.02)
     game.tick(.05)
-    assert player.hp < 10
+    assert game.boss_hp < hp
+    assert player.hp == 10
 
     game.krios_brunos.clear()
     game.krios_bruno_timer = 3
@@ -435,8 +430,8 @@ def test_final_frenzy_changes_tempo_but_not_damage_setting():
     game.krios_text_timer = 0
     game._prepare_krios_attacks()
     fast = game.krios_text_timer
-    assert slow == pytest.approx(1.0)
-    assert fast == pytest.approx(.2)
+    assert slow == pytest.approx(2.5)
+    assert fast == pytest.approx(.5)
     assert game.snapshot()["krios"]["frenzy"] == 5
 
 
