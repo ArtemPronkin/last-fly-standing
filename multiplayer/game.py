@@ -2472,6 +2472,13 @@ class Game(FlyClassRules):
 
     def _advance_krios_phase(self) -> None:
         if self.boss_hp <= 0:
+            if self.krios_phase == 4:
+                # Never lose the final phase to a killing blow at the last threshold.
+                self.krios_phase = 5
+                self.krios_chocolate = True
+                self.boss_hp = 1
+                self._stop_krios_attacks()
+                self._begin_scene("krios_chocolate")
             return
         target = phase_for_health(self.boss_hp, self.boss_max_hp)
         if target <= self.krios_phase:

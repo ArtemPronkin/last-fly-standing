@@ -88,6 +88,17 @@ def test_phase_transitions_play_one_scene_each_and_freeze_damage():
     assert game.phase == g.PLAYING and game.krios_phase == 5
 
 
+def test_killing_blow_in_phase_four_does_not_lose_phase_five():
+    game, _ = fighting(krios_hp=100)
+    game.krios_phase = 4
+    game.boss_hp = 1
+    hit(game, 1)
+    assert game.krios_phase == 5
+    assert game.boss_hp == 1
+    assert game.scene == "krios_chocolate"
+    assert game.krios_chocolate is True
+
+
 def test_a_huge_hit_skips_to_the_final_phase_but_a_kill_has_no_scene():
     game, _ = fighting(krios_hp=100)
     hit(game, 90)
