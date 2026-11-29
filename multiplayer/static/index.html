@@ -398,7 +398,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingLightningChainInterval">Пауза между разрядами (с)<input id="settingLightningChainInterval" type="number" min="0.1" max="10" step="any" required></label>
                 <label for="settingLightningChainRadius">Радиус перескока (ед.)<input id="settingLightningChainRadius" type="number" min="1" max="100" step="any" required></label>
               </div>
-              <p style="font-size:12px">Удерживайте ЛКМ: луч уничтожает стрелы, вопросы и торпеды. В финале дополнительный разряд перескакивает во второго босса в радиусе; до финала усиливает попадание и уничтожает ближайший снаряд.</p>
+              <p style="font-size:12px">Удерживайте ЛКМ: луч уничтожает стрелы, вопросы и торпеды, безопасно разбивает кокосы Жукова. В финале дополнительный разряд перескакивает во второго босса в радиусе; до финала усиливает попадание и уничтожает ближайший снаряд.</p>
             </fieldset>
             <fieldset id="settingsPanel-support" role="tabpanel" aria-labelledby="settingsTab-support" data-settings-category="support" hidden>
               <legend>Лечение, кофе и реанимация</legend>
@@ -458,7 +458,7 @@ body:has(#settingsForm:not([hidden])) :is(#pad, #attackBtn, #dashBtn) { display:
                 <label for="settingZhukovBookDamageWaveMultiplier" title="База × множитель в степени (волна − 1). Первая волна без надбавки; 1 отключает рост.">Методичка: урон за волну (×)<input id="settingZhukovBookDamageWaveMultiplier" type="number" min="0" max="10" step="any" required></label>
                 <label for="settingZhukovStun">Стан методички (с)<input id="settingZhukovStun" type="number" min="0" max="5" step="any" required></label>
                 <label for="settingZhukovBookCooldown">Пауза между ударами (с)<input id="settingZhukovBookCooldown" type="number" min="0.1" max="30" step="any" required></label>
-                <label for="settingZhukovStage">Длительность состояния (с)<input id="settingZhukovStage" type="number" min="1" max="300" step="any" required></label>
+                <label for="settingZhukovStage">Длительность подготовки и собеса (с)<input id="settingZhukovStage" type="number" min="1" max="300" step="any" required></label>
                 <label for="settingZhukovHeal">Лечение от текущих HP (%)<input id="settingZhukovHeal" type="number" min="0" max="100" step="any" required></label>
                 <label for="settingZhukovQuestionInterval">Интервал вопросов (с)<input id="settingZhukovQuestionInterval" type="number" min="0.2" max="10" step="any" required></label>
                 <label for="settingZhukovQuestionSpeed">Скорость вопросов (ед./с)<input id="settingZhukovQuestionSpeed" type="number" min="1" max="100" step="any" required></label>
@@ -1410,7 +1410,8 @@ function updateUi() {
   }
   const target = state.bruno.active ? state.bruno : state.boss;
   const targetName = state.bruno.active ? "Bruno" : state.boss.type === "timur" ? "ТИМУР" : (state.boss.name || state.boss.type).toUpperCase();
-  $("bossName").textContent = targetName + (state.bruno.laser.warning ? " · ПРИЦЕЛ" : state.bruno.laser.active ? " · ЛАЗЕРЫ" : "");
+  const zhukovVu = state.boss.type === "zhukov" && state.zhukov?.state === "vu";
+  $("bossName").textContent = targetName + (zhukovVu ? " · Выход на ВУ" : state.bruno.laser.warning ? " · ПРИЦЕЛ" : state.bruno.laser.active ? " · ЛАЗЕРЫ" : "");
   $("bossHp").textContent = `${target.hp} / ${target.max_hp} HP`;
   $("bossFill").style.width = `${100 * target.hp / target.max_hp}%`;
   $("bossHealth").setAttribute("aria-label", `${targetName} HP`);
@@ -1501,8 +1502,17 @@ function updateUi() {
     $("status").textContent = `IT MENTOR · ${phase} ${Math.ceil(beam.timer)}с · WASD · Зажмите ЛКМ: огонь · Shift: дэш`;
   }
   if (state.boss.type === "zhukov") {
-    if (state.phase === "cutscene") $("status").textContent = state.scene === "zhukov_death" ? `I will be back · ${state.settings.boss_type === "waves" ? "Следующая волна" : "Конец боя"} через ${Math.ceil(state.timer)}с` : "Переход состояния · Бой на паузе";
-    else if (state.phase === "playing" && me?.alive && !state.feed) $("status").textContent = `${state.zhukov.state === "preparation" ? "Подготовка к собесу" : "Собес · log.info() / sout"} · ${Math.ceil(state.zhukov.stage_timer)}с · ${me.learning ? "Обучение · движение и дэш недоступны" : me.stunned ? "СТАН" : "WASD · Зажмите ЛКМ: огонь · Shift: дэш"}`;
+    if (state.phase === "cutscene") {
+      $("status").textContent = state.scene === "zhukov_death"
+        ? (state.settings.boss_type === "waves" ? "Следующая волна" : "Конец боя") + " через " + Math.ceil(state.timer) + "с"
+        : state.scene === "zhukov_vu_intro" ? "Выход на ВУ · Бой на паузе" : "Переход состояния · Бой на паузе";
+    } else if (state.phase === "playing" && me?.alive && !state.feed) {
+      const phase = zhukovVu ? "⚡ Молния обезвреживает кокосы" :
+        (state.zhukov.state === "preparation" ? "Подготовка к собесу" : "Собес · log.info() / sout") +
+          " · " + Math.ceil(state.zhukov.stage_timer) + "с";
+      const controls = me.learning ? "Обучение · движение и дэш недоступны" : me.stunned ? "СТАН" : "WASD · Зажмите ЛКМ: огонь · Shift: дэш";
+      $("status").textContent = phase + " · " + controls;
+    }
   }
 }
 
@@ -1691,6 +1701,62 @@ function zhukovLines(boss, blush) {
   }
   return art;
 }
+function drawZhukovReceipt(boss, progress) {
+  if (progress < .84) zhukovLines(boss, false).forEach((line, row) => put(line, boss.x, boss.y + row, "#94a3b8"));
+  for (let i = 0; i < 40; i++) {
+    const fall = (progress * (1.7 + (i % 4) * .25) + i * .137) % 1;
+    const x = Math.max(1, Math.min(W - 2, boss.x - 5 + (i * 13 % 35) + fall * (i % 2 ? 3 : -3)));
+    put("$", x, fall * Math.min(H - 1, boss.y + 25), i % 3 ? "#4ade80" : "#bbf7d0");
+  }
+  const rows = [
+    "+-----------------------------+",
+    "|             ЧЕК             |",
+    "|-----------------------------|",
+    "| Стеклопакеты       $4 800   |",
+    "| Машины            $68 000   |",
+    "| Квартиры         $320 000   |",
+    "|-----------------------------|",
+    "| ИТОГО            $392 800   |",
+    "|       Спасибо, мам <3       |",
+    "+-----------------------------+",
+  ];
+  const width = rows[0].length;
+  const x = boss.x + 30 + width < W ? boss.x + 30 : Math.max(0, boss.x - width - 6);
+  const endY = Math.max(11, Math.min(H - rows.length - 2, boss.y + 4));
+  const fall = 1 - (1 - Math.min(1, progress / .28)) ** 2;
+  const y = -rows.length + (endY + rows.length) * fall;
+  ctx.fillStyle = "#081911";
+  ctx.fillRect(x * cw, y * ch, width * cw, rows.length * ch);
+  rows.forEach((line, row) => put(line, x, y + row, row === 8 ? "#86efac" : "#e5e7eb"));
+}
+function drawCoconutRing(x, y, radius, color) {
+  for (let i = 0; i < 32; i++) {
+    const angle = i * Math.PI / 16;
+    put("·", x + Math.cos(angle) * radius, y + Math.sin(angle) * radius / 2, color);
+  }
+}
+function drawZhukovCoconuts(zhukov) {
+  for (const {cells, x, y, crack, radius} of zhukov.coconuts || []) {
+    if (crack !== null) drawCoconutRing(x, y, radius, crack > .7 ? "#e7ad63" : "#816843");
+    for (const [col, row, glyph] of cells) put(glyph, col, row, crack > .7 ? "#fde68a" : "#e0a16b");
+  }
+  const styles = {
+    ban: ["бан LinkedIn", "#f87171", "*"],
+    mock: ["Мок-собеседование", "#c4b5fd", "+"],
+    heal: ["Мотивация от Саида", "#86efac", "+"],
+    lightning: ["⚡", "#7dd3fc", "*"],
+  };
+  for (const {x, y, kind, radius, progress} of zhukov.coconut_effects || []) {
+    const [label, color, glyph] = styles[kind];
+    if (radius) drawCoconutRing(x, y, radius, color);
+    const distance = (radius || 8) * (kind === "mock" ? 1 - progress : progress);
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      put(glyph, x + Math.cos(angle) * distance, y + Math.sin(angle) * distance / 2, color);
+    }
+    put(label, Math.max(0, Math.min(W - label.length, x - label.length / 2)), y < 13 ? y + 3 : y - 3, color);
+  }
+}
 function drawZhukov(boss, zhukov, scene, color) {
   for (const obstacle of zhukov.obstacles || []) {
     const inner = obstacle.w - 2;
@@ -1706,10 +1772,15 @@ function drawZhukov(boss, zhukov, scene, color) {
     question.cells.forEach(([x, y, glyph]) => put(glyph, x, y, tint));
   });
   zhukov.keyboards.forEach(cells => cells.forEach(([x, y, glyph]) => put(glyph, x, y, "#fb923c")));
-  if (scene === "zhukov_death" || boss.hp === 0) {
+  if (scene === "zhukov_vu_intro") {
     ZHUKOV.terminator.forEach((line, row) => put(line, boss.x + 1, boss.y + 3 + row, "#f87171"));
     return;
   }
+  if (scene === "zhukov_death") {
+    drawZhukovReceipt(boss, zhukov.scene_progress);
+    return;
+  }
+  if (boss.hp === 0) return;
   if (zhukov.boost_remaining > 0) put("* УСКОРЕНИЕ *", boss.x + 4, Math.max(0, boss.y - 1), "#fb923c");
   zhukovLines(boss, zhukov.blush).forEach((line, row) => put(line, boss.x, boss.y + row, zhukov.blush ? "#fda4af" : color));
   zhukov.book.forEach(([x, y, glyph]) => put(glyph, x, y, zhukov.book_warning ? "#fde047" : "#eab676"));
@@ -1725,6 +1796,7 @@ function drawZhukov(boss, zhukov, scene, color) {
     keyboard.forEach((line, row) => put(line, boss.x + 2, boss.y + 16 + row, "#7dd3fc"));
     put(zhukov.typing === "sout" ? " \\_o_/_ " : " /_o_o_\\ ", boss.x + 7, boss.y + 15, "#e7e2d8");
   }
+  drawZhukovCoconuts(zhukov);
 }
 // Register one renderer for a new encounter; wave flow and menu need no changes.
 const BOSS_RENDERERS = {
@@ -1914,9 +1986,10 @@ function frame(now) {
   for (const player of state.players.filter(p => p.alive)) drawHealingCloud(player);
   if (state.lightning_arcs?.length) drawLightning(state.lightning_arcs.map(arc => [arc.start, arc.end]));
 
-  // The server resolves the solid interview boss; render its authoritative position.
-  const solidZhukov = state.boss.type === "zhukov" && (state.zhukov?.state === "interview" || state.zhukov?.obstacles?.length);
-  if (me?.alive && !me.stunned && !me.learning && state.phase === "playing" && !solidZhukov) {
+  // Solid obstacles and coconut pulls require the server's position.
+  const serverZhukovPosition = state.boss.type === "zhukov" &&
+    (state.zhukov?.state === "interview" || state.zhukov?.state === "vu" || state.zhukov?.obstacles?.length);
+  if (me?.alive && !me.stunned && !me.learning && state.phase === "playing" && !serverZhukovPosition) {
     if (!predicted) predicted = { x: me.x, y: me.y };
     predicted = predictMovement(predicted, me, sentDx, sentDy, dt, Math.max(0, (now - stateReceivedAt) / 1000 - dt), me.player_speed ?? state.settings.player_speed);
     const pull = Math.min(1, dt * 10);

@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import game as g
 from app import MAX_MESSAGE_CHARS, ROOMS, app
-from zhukov import TheoryQuestion, FlyingKeyboard, QUESTIONS, ZHUKOV_ART, BOOK_ART, glyph_cells
+from pickups import Effect
+from zhukov import (TheoryQuestion, FlyingKeyboard, Coconut, QUESTIONS, ENGLISH_QUESTIONS,
+                    ZHUKOV_ART, BOOK_ART, COCONUT_CRACK_SECONDS, glyph_cells)
 
 
 def fighting(players=1, **settings):
@@ -45,7 +47,8 @@ def test_questions_are_full_catalog_and_are_packaged_with_docker():
     assert QUESTIONS == tuple(line for line in data.read_text(encoding="utf-8-sig").splitlines() if line)
     assert len(QUESTIONS) == 64 and "Контракт и свойства equals/hashCode?" in QUESTIONS
     dockerfile = Path(g.__file__).with_name("Dockerfile").read_text()
-    assert "zhukov.py java-core-questions.txt" in dockerfile
+    assert "zhukov.py java-core-questions.txt java-core-questions-en.txt" in dockerfile
+    assert len(ENGLISH_QUESTIONS) == len(QUESTIONS) and all(q.isascii() for q in ENGLISH_QUESTIONS)
     assert len(ZHUKOV_ART) == 20 and " |    КИРИЛЛ     || |" in ZHUKOV_ART
 
 
@@ -61,7 +64,7 @@ def test_zhukov_scales_health_once_and_does_not_run_other_boss_attacks():
     assert game.tongue_state == "idle"
 
 
-def test_only_time_changes_states_and_drink_heals_current_health_with_cap():
+def test_timed_transitions_and_drink_heals_current_health_with_cap():
     game, _ = fighting()
     hit(game, 200)
     assert game.boss_hp == 100 and game.zhukov_state == "preparation" and game.phase == g.PLAYING
@@ -340,15 +343,177 @@ def test_flying_keyboard_hits_first_player_only():
     assert result == "consumed" and first.hp == 91 and second.hp == 100
 
 
-def test_death_terminator_lasts_three_seconds_is_immune_and_only_finishes_once():
+def test_vu_threshold_is_strict_and_existing_questions_switch_language_during_pause():
+    game, (player,) = fighting(zhukov_speed=18)
+    game.zhukov_state = "interview"
+    game.boss_hp = 16
+    question = TheoryQuestion(QUESTIONS[0], 50, 20, 20, 0, 123, .4, True, {player.id})
+    game.questions = [question]
+    hit(game, 1)
+    assert game.boss_hp == 15 and game.phase == g.PLAYING
+    hit(game, 1)
+    assert game.boss_hp == 14 and game.boss_max_hp == 300
+    assert game.scene == "zhukov_vu_intro" and game.message == "I will be back"
+    assert game.timer == g.VU_INTRO_SECONDS
+    assert question.text == ENGLISH_QUESTIONS[0] and question.hit_players == {player.id}
+    assert question.reflected and question.hue == 123
+    assert not game.attack(player.id, 100, 30) and not game._damage(player, 1000, "pause")
+    game.tick(g.VU_INTRO_SECONDS - .01)
+    assert (question.x, question.y, question.angle) == (50, 20, .4)
+    assert game.scene == "zhukov_vu_intro" and not game.coconuts
+    game.tick(.01)
+    assert game.zhukov_state == "vu" and game.phase == g.PLAYING
+    position = game.man_x, game.man_y
+    game.zhukov_question_timer = .1
+    game.tick(.4)
+    assert (game.man_x, game.man_y) != position
+    assert all(q.text in ENGLISH_QUESTIONS for q in game.questions) and len(game.questions) >= 2
+    assert len(game.coconuts) == 1 and game.coconuts[0].falling and 3 <= game.coconuts[0].hits <= 5
+    assert game.zhukov_stage_timer == 0 and game.phase == g.PLAYING
+
+
+def test_fractional_damage_remains_credited_when_entering_vu_with_half_hp():
+    game, (player,) = fighting(zhukov_hp=11)
+    game._damage_boss("boss", 10)
+    game._damage_boss("boss", .5, player.id)
+    assert game.scene == "zhukov_vu_intro" and game.boss_hp == .5
+    assert player.damage_dealt == .5
+    game.tick(g.VU_INTRO_SECONDS)
+    game._damage_boss("boss", 1, player.id)
+    assert game.scene == "zhukov_death" and player.damage_dealt == 1
+
+
+def enter_vu(game, player):
+    game._damage_boss("boss", game.boss_hp, player.id)
+    assert game.scene == "zhukov_vu_intro" and game.boss_hp == 1
+    game.tick(g.VU_INTRO_SECONDS)
+    assert game.zhukov_state == "vu" and game.phase == g.PLAYING
+    game.zhukov_coconut_timer = 1000
+
+
+def test_coconut_falls_then_cracks_for_one_and_a_half_seconds_and_dash_protects_from_ban():
+    game, (near, dashing, outside) = fighting(3, player_hp=3)
+    enter_vu(game, near)
+    near.x, near.y = 48, 20
+    dashing.x, dashing.y = 66, 20
+    outside.x, outside.y = 55, 33
+    coconut = Coconut(58, 20 - g.COCONUT_FALL_SPEED * .1, 20, 4, "ban")
+    game.coconuts.append(coconut)
+    game.tick(.1)
+    landed = game.snapshot()["zhukov"]["coconuts"][0]
+    assert not coconut.falling and landed["crack"] == pytest.approx(0) and landed["cells"]
+    game.tick(COCONUT_CRACK_SECONDS - .01)
+    assert not game.coconut_effects and near.hp == 3
+    dashing.dash_remaining = .5
+    game.tick(.01)
+    assert [p.hp for p in (near, dashing, outside)] == [1, 3, 3]
+    assert not game.coconuts and len(game.flying_keyboards) == 1
+    assert game.snapshot()["zhukov"]["coconut_effects"][0]["kind"] == "ban"
+    game.tick(1)
+    assert near.hp == 1 and not game.coconut_effects
+
+
+def test_mock_interview_pulls_all_nearby_flies_and_throws_one_keyboard():
+    game, (left, right, outside) = fighting(3)
+    enter_vu(game, left)
+    left.x, left.y = 45, 23
+    right.x, right.y = 67, 20
+    outside.x, outside.y = 80, 30
+    right.dash_remaining = .4
+    game.coconuts = [Coconut(60, 20, 20, 4, "mock", .01)]
+    game.tick(.01)
+    x, y = game.coconut_effects[0]["x"], game.coconut_effects[0]["y"]
+    assert left.center == pytest.approx((x, y))
+    assert right.center == pytest.approx((x, y))
+    assert (outside.x, outside.y) == (80, 30)
+    assert all(p.hp == 100 for p in (left, right, outside))
+    assert not game.coconuts and len(game.flying_keyboards) == 1
+
+
+def test_mock_interview_pull_stops_at_a_moving_crate():
+    game, (player,) = fighting()
+    enter_vu(game, player)
+    player.x, player.y = 40, 20
+    crate = {"x": 49, "y": 20, "w": 12, "h": 5, "style": 0, "label": "Skillbox", "angle": 0}
+    game.zhukov_obstacles = [crate]
+    game.coconuts = [Coconut(64, 22, 22, 3, "mock", .02)]
+    game.tick(.02)
+    assert crate["x"] > 49
+    assert player.x + g.FLY_W == pytest.approx(crate["x"])
+    assert player.learning_until == 0
+
+
+def test_falling_coconut_sweeps_into_boss_and_heals_only_to_vu_limit():
+    game, (player,) = fighting()
+    enter_vu(game, player)
+    game.man_x, game.man_y = 100, 25
+    game.coconuts = [Coconut(110, 23, 50, 3, "ban")]
+    game.tick(.1)
+    assert game.boss_hp == 4 and not game.coconuts and not game.flying_keyboards
+    assert game.coconut_effects[0]["kind"] == "heal"
+    game.boss_hp = 13
+    game.coconuts = [Coconut(110, 23, 50, 5, "mock")]
+    game.tick(.1)
+    assert game.boss_hp == 14 and not game.coconuts
+    game.boss_hp = 14.5
+    game.coconuts = [Coconut(110, 23, 50, 5, "mock")]
+    game.tick(.1)
+    assert game.boss_hp == 14.5 and not game.coconuts
+
+
+@pytest.mark.parametrize("hits", [3, 4, 5])
+def test_coconut_blocks_shots_and_last_hit_forces_friendly_fire(hits):
+    game, (shooter, ally) = fighting(2, player_hp=3)
+    enter_vu(game, shooter)
+    shooter.x, shooter.y = 5, 40
+    ally.x, ally.y = 46, 23
+    game.man_x, game.man_y = 80, 20
+    coconut = Coconut(50, 25, 55, hits, "mock")
+    game.coconuts = [coconut]
+    overload_end = shooter.skills.e_until = game.elapsed + 1
+    shooter.skills.overload_cap = game.elapsed + 2
+    for _ in range(hits - 1):
+        game.balls = [g.Ball(0, coconut.y, 3500, 0, 0, shooter.id, "fire", 7)]
+        game.tick(g.TICK)
+        assert not game.balls and game.boss_hp == 1 and ally.hp == 3 and not game.coconut_effects
+    game.balls = [g.Ball(0, coconut.y, 3500, 0, 0, shooter.id, overload=True)]
+    game.tick(g.TICK)
+    assert game.boss_hp == 1 and ally.hp == 1 and shooter.hp == 3
+    assert not game.coconuts and len(game.flying_keyboards) == 1
+    assert shooter.skills.e_until == overload_end
+
+
+def test_electric_beam_neutralizes_coconuts_and_respects_obstacles():
+    game, (shooter, ally) = fighting(2)
+    enter_vu(game, shooter)
+    shooter.x, shooter.y = 5, 18
+    ally.x, ally.y = 47, 18
+    game.man_x, game.man_y = 110, 30
+    game.zhukov_obstacles = [{"x": 24, "y": 17, "w": 12, "h": 6, "style": 0, "label": "Skillbox"}]
+    game.coconuts = [Coconut(50, 20, 20, 3, "ban", .25)]
+    shooter.effects["lightning"] = Effect(game.elapsed + 1)
+    assert game.set_fire(shooter.id, True, 50, 20)
+    game.tick(.1)
+    assert game.coconuts and not game.coconut_effects
+    game.zhukov_obstacles.clear()
+    game.tick(.3)
+    assert not game.coconuts and not game.flying_keyboards
+    assert ally.hp == 100 and game.coconut_effects[0]["kind"] == "lightning"
+
+
+def test_vu_overkill_then_death_is_immune_and_only_finishes_once():
     game, (player,) = fighting(zhukov_hp=2)
     game._spawn_question()
     game.flying_keyboards = [FlyingKeyboard(50, 10, 10, 0)]
     hit(game, 50)
-    assert game.phase == g.CUTSCENE and game.scene == "zhukov_death" and game.timer == 3
-    assert not game.questions and not game.flying_keyboards and not game.balls
+    assert game.scene == "zhukov_vu_intro" and game.boss_hp == 1 and not game.balls
+    game.tick(g.VU_INTRO_SECONDS)
+    game.coconuts.append(Coconut(50, 10, 20, 4, "ban"))
+    game._damage_boss("boss", 50, player.id)
+    assert game.phase == g.CUTSCENE and game.scene == "zhukov_death" and game.timer == g.DEATH_SECONDS
+    assert not game.questions and not game.flying_keyboards and not game.balls and not game.coconuts
     assert not game.attack(player.id, 100, 30) and not game._damage(player, 1000, "death scene")
-    game.tick(3 - 1e-6)
+    game.tick(g.DEATH_SECONDS - 1e-6)
     assert game.phase == g.CUTSCENE
     game.tick(1e-6)
     assert game.phase == g.MATCH_OVER and game.message == "Victory! Кирилл Жуков defeated!"
@@ -374,11 +539,13 @@ def test_defeat_and_new_boss_selection_clear_all_new_state():
 
 def test_disconnect_during_death_does_not_restart_or_interrupt_final_animation():
     game, (player,) = fighting(zhukov_hp=1)
+    enter_vu(game, player)
+    assert player.damage_dealt == 0
     hit(game, 1)
     game.disconnect(player.id)
     game.tick(1)
-    assert game.scene == "zhukov_death" and game.timer == 2
-    game.tick(2)
+    assert game.scene == "zhukov_death" and game.timer == g.DEATH_SECONDS - 1
+    game.tick(g.DEATH_SECONDS - 1)
     assert game.phase == g.MATCH_OVER
 
 

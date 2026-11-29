@@ -23,12 +23,17 @@ def fighting(seed=8, players=2):
 
 def defeat_boss(game):
     width, height = game.boss_size
-    game.balls = [g.Ball(game.man_x + width / 2, game.man_y + height / 2, 1, 0, 0)
-                  for _ in range(game.boss_hp + 10)]
+    def shoot():
+        game.balls = [g.Ball(game.man_x + width / 2, game.man_y + height / 2, 1, 0, 0)
+                      for _ in range(game.boss_hp + 10)]
+        game.tick(0)
     # Timur's internal phases are covered separately below and in test_final_phase.
     if game.boss_type == "timur":
         game.final_phase = True
-    game.tick(0)
+    shoot()
+    if game.scene == "zhukov_vu_intro":
+        game.tick(g.VU_INTRO_SECONDS)
+        shoot()
     if game.scene == "zhukov_death":
         game.tick(g.DEATH_SECONDS)
 

@@ -13,9 +13,12 @@ from pickups import (PickupSystem, Effect, UPGRADES, PICKUP_RADIUS, FIRE_LEASE,
                      UPGRADE_LIMITS, BEAM_WEAPONS, WEAPON_UPGRADES, WAVE_VALUE_MULTIPLIERS)
 from fly_classes import CLASSES, ClassState, FlyClassRules
 from encounters import Encounter, TimurEncounter, MentorEncounter, ZhukovEncounter, WaveRotation
-from zhukov import (ZHUKOV_ART, ZHUKOV_W, ZHUKOV_H, BOOK_ART, KEYBOARD_ART,
-                    TERMINATOR_ART, QUESTIONS, TheoryQuestion, FlyingKeyboard,
-                    glyph_cells, BOOK_WINDUP, BOOK_SWING, DRINK_SECONDS, RETURN_SECONDS, DEATH_SECONDS)
+from zhukov import (ZHUKOV_W, ZHUKOV_H, BOOK_ART, QUESTIONS, ENGLISH_QUESTIONS,
+                    QUESTION_TRANSLATIONS, TheoryQuestion, FlyingKeyboard, Coconut,
+                    glyph_cells, BOOK_WINDUP, BOOK_SWING, DRINK_SECONDS, RETURN_SECONDS,
+                    VU_INTRO_SECONDS, DEATH_SECONDS, COCONUT_FALL_SPEED, COCONUT_INTERVAL,
+                    COCONUT_CRACK_SECONDS, COCONUT_SHAPE, COCONUT_RADIUS, COCONUT_DAMAGE,
+                    COCONUT_EFFECT_SECONDS)
 
 W, H = 200, 60
 TICK = 1 / 30
@@ -32,6 +35,12 @@ ZHUKOV_LEARNING_SECONDS = 1.0
 ZHUKOV_BOOST_SECONDS = 3.0
 ZHUKOV_BOOST_SPEED = 2.0
 ZHUKOV_BOOST_COOLDOWN = 0.25
+ZHUKOV_SCENES = {
+    "zhukov_drink": (DRINK_SECONDS, "Прибухнуть перед собесом…"),
+    "zhukov_return": (RETURN_SECONDS, "Мы напишем вам позже"),
+    "zhukov_vu_intro": (VU_INTRO_SECONDS, "I will be back"),
+    "zhukov_death": (DEATH_SECONDS, ""),
+}
 
 MIN_PLAYERS = 1
 PLAYER_MAX_HP = 3
@@ -681,6 +690,10 @@ class Game(FlyClassRules):
         self.zhukov_waypoint: tuple[float, float] | None = None
         self.questions: list[TheoryQuestion] = []
         self.flying_keyboards: list[FlyingKeyboard] = []
+        self.coconuts: list[Coconut] = []
+        self.coconut_effects = []
+        self.zhukov_coconut_timer = .3
+        self.zhukov_vu_goal: tuple[float, float] | None = None
         self.zhukov_state = "preparation"
         self.zhukov_stage_timer = self.settings.zhukov_stage_duration
         self.zhukov_question_timer = .4
@@ -1166,9 +1179,7 @@ class Game(FlyClassRules):
             "turnstile_intro": (TURNSTILE_INTRO_SECONDS, TURNSTILE_INTRO_TEXT),
             "turnstile_absorb": (ABSORPTION_SECONDS, "ААААААА!!!"),
             "final_intro": (FINAL_INTRO_SECONDS, FINAL_INTRO_TEXT),
-            "zhukov_drink": (DRINK_SECONDS, "Прибухнуть перед собесом…"),
-            "zhukov_return": (RETURN_SECONDS, "Мы напишем вам позже"),
-            "zhukov_death": (DEATH_SECONDS, "I will be back"),
+            **ZHUKOV_SCENES,
         }[scene]
         self.arrows.clear()
         if scene != "turnstile_absorb":
@@ -1520,8 +1531,22 @@ class Game(FlyClassRules):
     def _stop_zhukov_attacks(self) -> None:
         self.questions.clear()
         self.flying_keyboards.clear()
+        self.coconuts.clear()
+        self.coconut_effects.clear()
         self.zhukov_book_target = None
         self.zhukov_book_timer = self.zhukov_book_flash = 0.0
+
+    @property
+    def _zhukov_vu_hp_limit(self) -> int:
+        return max(1, (self.boss_max_hp - 1) // 20)
+
+    def _begin_zhukov_vu(self) -> None:
+        # Keep the questions' paths, colors, and hit history through the pause.
+        for question in self.questions:
+            question.text = QUESTION_TRANSLATIONS.get(question.text, question.text)
+        self.zhukov_book_target = None
+        self.zhukov_book_timer = self.zhukov_book_flash = self.zhukov_blush = 0.0
+        self._begin_scene("zhukov_vu_intro")
 
     def _zhukov_target(self) -> Player | None:
         eligible = [p for p in self.alive() if p.connected and p.stunned_until <= self.elapsed + 1e-9]
@@ -1542,7 +1567,8 @@ class Game(FlyClassRules):
         if scene == "zhukov_death":
             self._finish_encounter()
             return
-        self.zhukov_state = "interview" if scene == "zhukov_drink" else "preparation"
+        self.zhukov_state = {"zhukov_drink": "interview", "zhukov_return": "preparation",
+                             "zhukov_vu_intro": "vu"}[scene]
         if self.zhukov_state == "interview":
             cx, cy = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
             for obstacle in self.zhukov_obstacles:
@@ -1554,14 +1580,97 @@ class Game(FlyClassRules):
         self.zhukov_boost_until = 0.0
         self.zhukov_waypoint = None
         self.zhukov_book_cooldown = 0.0
-        if scene == "zhukov_return" and self.alive():
-            x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
-            target = max(self.alive(), key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2))
-            dx, dy = target.center[0] - x, target.center[1] - y
-            distance = math.hypot(dx, dy * 2) or 1.0
-            self.flying_keyboards.append(FlyingKeyboard(x, y, dx / distance * 60, dy / distance * 60))
-        self.zhukov_stage_timer = self.settings.zhukov_stage_duration
+        if scene == "zhukov_return":
+            self._throw_zhukov_keyboard()
+        self.zhukov_stage_timer = 0.0 if self.zhukov_state == "vu" else self.settings.zhukov_stage_duration
         self.phase, self.scene, self.message = PLAYING, "", ""
+
+    def _throw_zhukov_keyboard(self) -> None:
+        x, y = self.man_x + ZHUKOV_W / 2, self.man_y + ZHUKOV_H / 2
+        target = max(self.alive(), key=lambda p: math.hypot(p.center[0] - x, (p.center[1] - y) * 2), default=None)
+        if target is None:
+            return
+        dx, dy = target.center[0] - x, target.center[1] - y
+        distance = math.hypot(dx, dy * 2) or 1.0
+        self.flying_keyboards.append(FlyingKeyboard(x, y, dx / distance * 60, dy / distance * 60))
+
+    def _zhukov_vu_step_limit(self, step: float) -> float:
+        step = min(step, self.zhukov_coconut_timer)
+        for coconut in self.coconuts:
+            remaining = ((coconut.landing_y - coconut.y) / COCONUT_FALL_SPEED if coconut.falling
+                         else coconut.crack_remaining)
+            if remaining > 1e-9:
+                step = min(step, remaining)
+        return max(1e-9, step)
+
+    def _move_zhukov_coconuts(self, dt: float, previous_boss, previous_flies):
+        # Expand the boss's portrait by the coconut's size for a relative sweep.
+        portrait = ((-2.5, -1.5), (ZHUKOV_W + 2.5, -1.5),
+                    (ZHUKOV_W + 2.5, ZHUKOV_H + 1.5), (-2.5, ZHUKOV_H + 1.5))
+        origins = {}
+        for coconut in self.coconuts[:]:
+            old_x, old_y = coconut.center
+            falling = coconut.falling
+            fall_time = (coconut.landing_y - coconut.y) / COCONUT_FALL_SPEED
+            coconut.y = min(coconut.landing_y, coconut.y + COCONUT_FALL_SPEED * dt)
+            coconut.crack_remaining = max(0.0, coconut.crack_remaining - max(0.0, dt - fall_time))
+            x, y = coconut.center
+            hit = segment_polygon_hit(old_x - previous_boss[0], old_y - previous_boss[1],
+                                      x - self.man_x, y - self.man_y, portrait) if falling else None
+            end = 1.0 if hit is None else hit
+            steps = max(1, math.ceil(math.hypot(x - old_x, (y - old_y) * 2) * 2 * end))
+            for i in range(steps + 1):
+                fraction = end * i / steps
+                position = old_x + (x - old_x) * fraction, old_y + (y - old_y) * fraction
+                if self._lightning_intercepts(((c, r) for c, r, _ in coconut.cells(position)),
+                                              fraction, previous_flies):
+                    self._resolve_zhukov_coconut(coconut, "lightning", position)
+                    break
+            else:
+                if hit is None:
+                    origins[coconut] = old_x, old_y
+                else:
+                    self._resolve_zhukov_coconut(coconut, "heal", position)
+        return origins
+
+    def _tick_zhukov_coconut_fuses(self, dt: float) -> None:
+        self.coconut_effects = [effect for effect in self.coconut_effects if effect["until"] > self.elapsed]
+        for coconut in self.coconuts[:]:
+            if coconut.crack_remaining <= 1e-9:
+                self._resolve_zhukov_coconut(coconut, coconut.outcome, (coconut.x, coconut.y))
+        self.zhukov_coconut_timer -= dt
+        if self.zhukov_coconut_timer <= 1e-9:
+            self.coconuts.append(Coconut(self.rng.uniform(4, W - 4), -2, self.rng.uniform(11, H - 4),
+                                         self.rng.randint(3, 5), self.rng.choice(("ban", "mock"))))
+            self.zhukov_coconut_timer += COCONUT_INTERVAL
+
+    def _resolve_zhukov_coconut(self, coconut: Coconut, outcome: str, position) -> None:
+        self.coconuts.remove(coconut)
+        x, y = position
+        radius = COCONUT_RADIUS if outcome in ("ban", "mock") else 0
+        self.coconut_effects.append({"x": x, "y": y, "kind": outcome, "radius": radius,
+                                    "until": self.elapsed + COCONUT_EFFECT_SECONDS})
+        if outcome == "heal":
+            heal = (self.boss_max_hp + 99) // 100
+            self.boss_hp = max(self.boss_hp, min(self._zhukov_vu_hp_limit, self.boss_hp + heal))
+        if not radius:
+            return
+        self._throw_zhukov_keyboard()
+        blockers = [(o["x"], o["y"], o["w"], o["h"], i) for i, o in enumerate(self.zhukov_obstacles)]
+        for player in self.alive():
+            px, py = player.center
+            if math.hypot(x - px, (y - py) * 2) > radius:
+                continue
+            if outcome == "ban":
+                self._damage(player, COCONUT_DAMAGE, f"бан LinkedIn: {player.name}")
+            else:
+                old_position = player.x, player.y
+                player.x, player.y, contacts = move_solid_rect(*old_position, FLY_W, FLY_H, x - px, y - py, blockers)
+                if (player.x, player.y) != old_position:
+                    player.learning_building = None
+                for index in contacts:
+                    if self.zhukov_obstacles[index]["style"]:
+                        self._teach_fly(player, index, self.elapsed)
 
     @staticmethod
     def _cells_hit_fly(cells, x: float, y: float) -> bool:
@@ -1645,7 +1754,8 @@ class Game(FlyClassRules):
         edge = self.rng.randrange(4)
         x, y = ((0.0, self.rng.uniform(0, H)), (float(W - 1), self.rng.uniform(0, H)),
                 (self.rng.uniform(0, W), 0.0), (self.rng.uniform(0, W), float(H - 1)))[edge]
-        self.questions.append(TheoryQuestion(self.rng.choice(QUESTIONS), x, y, 0, 0,
+        catalog = ENGLISH_QUESTIONS if self.zhukov_state == "vu" else QUESTIONS
+        self.questions.append(TheoryQuestion(self.rng.choice(catalog), x, y, 0, 0,
                                              self.rng.randrange(360)))
 
     def _sweep_zhukov_projectile(self, projectile, dt: float, previous, previous_boss=None):
@@ -1844,7 +1954,7 @@ class Game(FlyClassRules):
                 if kind == "boss" and (solid_rects_touch((new_x, new_y, width, height), boss) or
                                         solid_rects_touch((new_x, y, width, height), boss)):
                     self._zhukov_step_contacts.add(index)
-            if self.zhukov_state == "preparation":
+            if self.zhukov_state != "interview":
                 # Pick a fresh random direction on contact; arena edges reflect.
                 if contacts:
                     obstacle["angle"] = self.rng.uniform(0, math.tau)
@@ -1865,9 +1975,16 @@ class Game(FlyClassRules):
         self._zhukov_step_contacts = set()
         self.man_moving = False
         self.zhukov_blush = max(0.0, self.zhukov_blush - dt)
-        target = self._zhukov_target()
-        if self.zhukov_state == "preparation" and target and self.zhukov_book_timer <= 0:
+        vu = self.zhukov_state == "vu"
+        goal = None
+        target = self._zhukov_target() if self.zhukov_state == "preparation" else None
+        if target and self.zhukov_book_timer <= 0:
             goal = (target.center[0] - ZHUKOV_W / 2, target.center[1] - ZHUKOV_H / 2)
+        elif vu:
+            if self.zhukov_vu_goal is None:
+                self.zhukov_vu_goal = (self.rng.uniform(0, W - ZHUKOV_W), self.rng.uniform(0, H - ZHUKOV_H))
+            goal = self.zhukov_vu_goal
+        if goal is not None:
             goal = self._zhukov_waypoint(goal)
             boost = ZHUKOV_BOOST_SPEED if self.zhukov_boost_until > self.elapsed - dt + 1e-9 else 1.0
             nx, ny = chase_point(previous_boss, goal, self.settings.zhukov_speed * boost * self._boss_slow(), dt)
@@ -1878,6 +1995,8 @@ class Game(FlyClassRules):
             travel = math.hypot(self.man_x - previous_boss[0], (self.man_y - previous_boss[1]) * 2)
             if self.zhukov_waypoint is not None and travel <= 1e-9 and boost * self.settings.zhukov_speed > 0:
                 self.zhukov_waypoint = None
+            if vu and dt > 0 and (travel <= 1e-9 or (self.man_x, self.man_y) == self.zhukov_vu_goal):
+                self.zhukov_vu_goal = None
             self.man_moving = travel > 1e-9
             self.walk_distance += travel
         self._move_zhukov_obstacles(dt)
@@ -1897,7 +2016,8 @@ class Game(FlyClassRules):
             player.learning_contacts.intersection_update(
                 i for i, o in enumerate(self.zhukov_obstacles) if o["style"] and
                 solid_rects_touch((player.x, player.y, FLY_W, FLY_H), (o["x"], o["y"], o["w"], o["h"])))
-        self._move_balls(dt, (previous_boss, (self.bruno_x, self.bruno_y)), self._previous_obstacles)
+        coconut_origins = self._move_zhukov_coconuts(dt, previous_boss, previous) if vu else None
+        self._move_balls(dt, (previous_boss, (self.bruno_x, self.bruno_y)), self._previous_obstacles, coconut_origins)
         if self.phase != PLAYING:
             return
         if self.zhukov_state == "preparation":
@@ -1909,6 +2029,8 @@ class Game(FlyClassRules):
             if result != "consumed" and any(0 <= c < W and 0 <= r < H for c, r, _ in keyboard.cells()):
                 kept.append(keyboard)
         self.flying_keyboards = kept
+        if vu:
+            self._tick_zhukov_coconut_fuses(dt)
         self._resolve_round()
         if self.phase != PLAYING:
             return
@@ -1916,6 +2038,8 @@ class Game(FlyClassRules):
         if self.zhukov_question_timer <= 1e-9:
             self._spawn_question()
             self.zhukov_question_timer = self.settings.zhukov_question_interval
+        if vu:
+            return
         self.zhukov_stage_timer = max(0.0, self.zhukov_stage_timer - dt)
         if self.zhukov_stage_timer <= 1e-9:
             self.zhukov_book_target = None
@@ -2290,11 +2414,17 @@ class Game(FlyClassRules):
         """All player weapons share vulnerability and one-shot scene transitions."""
         if self.phase != PLAYING or amount <= 0 or target not in self._vulnerable_bosses():
             return
+        hp = self.bruno_hp if target == "bruno" else self.boss_hp
+        remaining = max(0, round(hp - amount, 6))
+        starts_vu = (target == "boss" and self.boss_type == "zhukov" and self.zhukov_state != "vu" and
+                     remaining * 20 < self.boss_max_hp)
+        if starts_vu and remaining == 0:
+            remaining = 1
         source = self.players.get(source_id)
         if source is not None and source.participated:
-            source.damage_dealt = round(source.damage_dealt + min(amount, self.bruno_hp if target == "bruno" else self.boss_hp), 6)
+            source.damage_dealt = round(source.damage_dealt + (hp - remaining), 6)
         if target == "bruno":
-            self.bruno_hp = max(0, round(self.bruno_hp - amount, 6))
+            self.bruno_hp = remaining
             self.bruno_hit = .12
             if self.bruno_hp == 0:
                 self.bruno_active = False
@@ -2305,9 +2435,12 @@ class Game(FlyClassRules):
                 self.bruno_laser_warning = 0.0
                 self.bruno_laser_target = None
         else:
-            self.boss_hp = max(0, round(self.boss_hp - amount, 6))
+            self.boss_hp = remaining
             self.boss_hit = .12
-            self.encounter.on_hit(self)
+            if starts_vu:
+                self._begin_zhukov_vu()
+            else:
+                self.encounter.on_hit(self)
 
     def _obstacle_hit(self, x, y, end_x, end_y, previous=None, positions=None):
         """Return the first contact with a solid arena obstacle, if any."""
@@ -2439,7 +2572,7 @@ class Game(FlyClassRules):
     def _shield_blocks(self, cells, fraction=1.0, previous=None):
         return self._class_intercepts(cells, fraction, previous)
 
-    def _move_balls(self, dt: float, previous_bosses=None, previous_obstacles=None) -> None:
+    def _move_balls(self, dt: float, previous_bosses=None, previous_obstacles=None, coconut_origins=None) -> None:
         previous_man, previous_bruno = previous_bosses or (
             (self.man_x, self.man_y), (self.bruno_x, self.bruno_y))
         width, height = self.boss_size
@@ -2464,9 +2597,22 @@ class Game(FlyClassRules):
                                               new_x - current[0], new_y - current[1], shape)
                     if hit is not None:
                         hits.append((hit, name))
+            if coconut_origins:
+                for coconut, (old_x, old_y) in coconut_origins.items():
+                    x, y = coconut.center
+                    hit = segment_polygon_hit(ball.x - old_x, ball.y - old_y, new_x - x, new_y - y, COCONUT_SHAPE)
+                    if hit is not None:
+                        hits.append((hit, coconut))
             if hits:
-                target = min(hits, key=lambda hit: hit[0])[1]
-                if target is not None:
+                fraction, target = min(hits, key=lambda hit: hit[0])
+                if isinstance(target, Coconut):
+                    target.hits -= 1
+                    if target.hits == 0:
+                        old_x, old_y = coconut_origins.pop(target)
+                        x, y = target.center
+                        self._resolve_zhukov_coconut(target, "ban", (old_x + (x - old_x) * fraction,
+                                                                     old_y + (y - old_y) * fraction))
+                elif target is not None:
                     owner = self.players.get(ball.owner_id)
                     if ball.overload and owner and owner.alive and owner.skills.e_until > self.elapsed and target in self._vulnerable_bosses():
                         owner.skills.e_until = min(owner.skills.overload_cap, owner.skills.e_until + .2)
@@ -2908,14 +3054,20 @@ class Game(FlyClassRules):
                        "boost_remaining": round(max(0.0, self.zhukov_boost_until - self.elapsed), 3),
                        "blush": self.zhukov_blush > 0,
                        "typing": "log.info()" if int(self.elapsed * 6) % 2 == 0 else "sout",
-                       "scene_progress": max(0.0, min(1.0, 1 - self.timer / (
-                           DRINK_SECONDS if self.scene == "zhukov_drink" else
-                           DEATH_SECONDS if self.scene == "zhukov_death" else RETURN_SECONDS))),
+                       "scene_progress": max(0.0, 1 - self.timer / ZHUKOV_SCENES[self.scene][0])
+                                         if self.scene in ZHUKOV_SCENES else 0.0,
                        "book_warning": self.zhukov_book_timer > BOOK_SWING,
                        "book": self._zhukov_book_cells() if self.boss_type == "zhukov" and
                                self.zhukov_state == "preparation" and not self.scene else [],
                        "questions": [{"cells": q.cells(), "hue": q.hue, "reflected": q.reflected} for q in self.questions],
-                       "keyboards": [keyboard.cells() for keyboard in self.flying_keyboards]},
+                       "keyboards": [keyboard.cells() for keyboard in self.flying_keyboards],
+                       "coconuts": [{"cells": coconut.cells(), "x": coconut.x, "y": coconut.y,
+                                     "crack": None if coconut.falling else 1 - coconut.crack_remaining / COCONUT_CRACK_SECONDS,
+                                     "radius": COCONUT_RADIUS} for coconut in self.coconuts],
+                       "coconut_effects": [{"x": effect["x"], "y": effect["y"], "kind": effect["kind"],
+                                            "radius": effect["radius"],
+                                            "progress": max(0.0, 1 - (effect["until"] - self.elapsed) / COCONUT_EFFECT_SECONDS)}
+                                           for effect in self.coconut_effects]},
             "bruno": {"active": self.bruno_active, "hp": self.bruno_hp,
                       "burning": "bruno" in self.pickups.burns,
                       "frozen": self.pickups.frozen.get("bruno", 0) > self.elapsed,

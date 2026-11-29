@@ -61,12 +61,28 @@ test("catalog supplies new training options and spectator waits for next wave", 
 test("Zhukov death scene promises next wave in endless mode", () => {
   const {state, $, update} = setup();
   state.boss.type = "zhukov"; state.boss.name = "Кирилл Жуков";
-  state.zhukov = {}; state.phase = "cutscene"; state.scene = "zhukov_death"; state.message = "I will be back";
+  state.zhukov = {state: "vu"}; state.phase = "cutscene"; state.scene = "zhukov_death"; state.message = "";
   update();
   assert.match($("status").textContent, /Следующая волна через 3с/);
   state.settings.boss_type = "zhukov";
   update();
   assert.match($("status").textContent, /Конец боя через 3с/);
+});
+
+test("VU intro pauses the controls and the resumed fight keeps the phase title in the HUD", () => {
+  const {state, $, update} = setup();
+  state.boss.type = "zhukov"; state.boss.name = "Кирилл Жуков";
+  state.zhukov = {state: "interview"}; state.phase = "cutscene";
+  state.scene = "zhukov_vu_intro"; state.message = "I will be back";
+  update();
+  assert.match($("status").textContent, /Выход на ВУ · Бой на паузе/);
+  assert.equal($("banner").textContent, "I will be back");
+  state.zhukov.state = "vu"; state.phase = "playing"; state.scene = "";
+  state.players[0].alive = true;
+  update();
+  assert.match($("bossName").textContent, /Выход на ВУ/);
+  assert.match($("status").textContent, /Молния обезвреживает кокосы/);
+  assert.equal($("banner").hidden, true);
 });
 
 test("defeat shows both server rankings, marks self and clears the panel for a new match", () => {
